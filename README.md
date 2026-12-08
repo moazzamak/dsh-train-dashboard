@@ -73,6 +73,18 @@ ninth chip**: the chips remain the eight the reader named.
 - the snapshot contract is unchanged (still version **1**): the tags are
   ordinary series, and a producer that never writes them is unaffected.
 
+### Hiding a line from its legend name (8 December 2026)
+
+The legend was a label; it is a control now. Pressing a line's name takes that
+line off the chart and pressing it again draws the line back — including the
+chart's own line (which takes its value rail and timeline strip with it) and the
+seed-size line on the right axis (which gives the frame its gutter back). The
+entry stays listed, struck through, because it is the only way back; **the axes
+do not move** — hiding a line changes what is drawn, not what the frame is scaled
+to — and the legend, the frame and the chart's accessible name all state how many
+lines are switched off. The snapshot contract is unchanged: this is entirely
+client behaviour, and a snapshot is never told about it.
+
 ---
 
 ## What you get
@@ -82,7 +94,7 @@ ninth chip**: the chips remain the eight the reader named.
 | header | the run's name, the snapshot's age with a fresh/stale badge, a Refresh button |
 | KPI row | latest step, the held-out reading, step wall time, throughput, memory peak, evaluation accuracy, the seed model's size |
 | chips | the eight metrics this tab leads with, and nothing else: `bpb`, `ppl`, `wall_seconds`, `units/s`, `gnorm`, `read layers`, `VRAM peak`, `vocab_size` |
-| chart | ONE series at a time on its own axis, with every break marker drawn on it, over a timeline you can select — plus the seed model's size as a second dashed line against the axis on the right, the chain a rollback threw away ghosted beside the live one on a shared origin, and a floating current value for each line |
+| chart | ONE series at a time on its own axis, with every break marker drawn on it, over a timeline you can select — plus the seed model's size as a second dashed line against the axis on the right, the chain a rollback threw away ghosted beside the live one on a shared origin, a floating current value for each line, and a legend whose names switch individual lines on and off |
 | register | under the chart: a switch per break category, then one status line per marker — its kind's shape and colour, its word, its leg and what changed — with the reason, the meaning and the evidence behind a per-row `why` disclosure |
 | footer | the snapshot path being read |
 
@@ -326,6 +338,39 @@ preference expressed before it existed. The switches are remembered **per
 session** and survive the pane remounting the tab body, for the same reason the
 series choice does: a switch that resets itself on the next poll undoes your work
 while looking exactly like a refresh.
+
+### Hiding one line
+
+The legend names every line the chart is carrying, and **each name is a switch**:
+press `heldout` and that line comes off the picture, press it again and it comes
+back. The entry stays in the legend while the line is hidden — struck through,
+with its swatch still in the line's own colour — because the entry is the only
+way back, and a name that vanished with its line would be a control nobody could
+press twice. The legend states how many of the axis' lines are switched off, and
+the chart's accessible name carries the same count, so nothing disappears
+silently.
+
+- the chart's own line is switchable too, and hiding it takes its **value rail
+  and timeline strip** with it: both are views of that same series, and leaving
+  them behind would draw the line you switched off in two other places;
+- the seed-size line on the right axis has its own entry and its own switch, and
+  hiding it gives the frame its gutter back;
+- **the axes do not move.** Hiding a line changes what is drawn, not what the
+  frame is scaled to — the same rule the category switches and `OLDER RUN` follow
+  — so a reader comparing two curves is never rescaled under their comparison;
+- a chart with **every** line hidden says so in the middle of the frame, and a
+  window holding only hidden lines says they are hidden rather than claiming
+  there are no points: a chart switched off and a chart with no data look
+  identical and mean the opposite;
+- the KPI tiles are unaffected — hiding the held-out line does not remove the
+  held-out number from the header, because a switch is about the picture and not
+  about the run.
+
+The choices are remembered **per session**, for the same reason the category
+switches are: the pane remounts the tab body on events you did not cause, and a
+line that came back on the next poll would look like a control that never
+worked. The store holds the tags that are **off**, so a producer's new line is
+drawn by default rather than hidden by a preference expressed before it existed.
 
 ### Breaks and kinds
 
@@ -815,7 +860,7 @@ the last numbers it has with their true age, and says what is being done:
 | `index.mjs` | host half: the two routes, the snapshot read, the bounded single-flight spawn |
 | `client.cjs` | browser half: the right-pane tab, the header action row trigger, and the hand-drawn SVG chart |
 | `test/host.test.mjs` | 35 tests — the deferred registration, the read path, the byte ceiling, the spawn bounds, the pass-through and the `/state` fault echo |
-| `test/client.test.mjs` | 165 tests — the slot wiring, the pure helpers, the freshness rules, the break markers, the seed-size overlay, its log axis and the shared grid, the category switches, and the degraded-snapshot notice in both directions |
+| `test/client.test.mjs` | 175 tests — the slot wiring, the pure helpers, the freshness rules, the break markers, the seed-size overlay, its log axis and the shared grid, the category switches, the legend's hide/show controls, and the degraded-snapshot notice in both directions |
 | `test/live-smoke.mjs` | opt-in end-to-end check against a real project and a real command |
 
 ```
@@ -1141,7 +1186,17 @@ Each of these is a mistake some plugin in this harness has already paid for once
   kind — or a marker served with no kind — is drawn by default and offered as a
   switch under its own name. A switched-off category also keeps its SHAPE and its
   colour, because a kind read as "off" by hue alone is invisible to a reader who
-  cannot separate the hues.
+  cannot separate the hues. The legend's per-line switch follows the same rule:
+  it stores the line TAGS that are off, so a line the producer adds later is
+  drawn, not hidden.
+- **A NAME IN THE LEGEND IS A CONTROL, NOT A LABEL.** Pressing it takes its line
+  off the chart and pressing it again draws the line back. The entry stays listed
+  while the line is off — struck through, in its own colour — because it is the
+  only way back. The axes do not move when a line goes, for the reason the
+  category switches' rule gives; the chart's own line takes its rail and its strip
+  with it, because those are views of one series and not separate widgets; and a
+  hidden line's count is stated on the frame and in the chart's accessible name,
+  so a switched-off chart cannot be mistaken for an empty one.
 - **Every control is pressed by a check, not merely rendered by one.** The zoom
   buttons were once wired the wrong way round through a passing unit suite,
   because the tests asserted the labelled controls existed rather than what they

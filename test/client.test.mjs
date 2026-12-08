@@ -4297,6 +4297,201 @@ test('the switches belong to the reader and outlive the component', () => {
   assert.deepEqual(t.rememberedHiddenKinds('session-a'), ['corpus', 'restart'])
 })
 
+// ---------------------------------------------------------------------------
+// THE LEGEND IS THE CONTROL: hiding one line.
+//
+// The user's request, 8 December 2026: *"i should be able to hide individual series by clicking on
+// their names in the legend"*. The state lives in the PANEL, for the reason the category switches'
+// does, so these tests stand in for the panel exactly as the switch test does: a local list, a getter
+// the chart reads, and a handler that flips one tag and re-renders through the hook renderer.
+// ---------------------------------------------------------------------------
+
+/** A bpb chart with two family lines, for the legend tests. */
+function legendChartFixture() {
+  const points = [[1, 2.90], [2, 2.70], [3, 2.60]]
+  return {
+    points,
+    spec: {
+      tag: 'train/bpb', label: 'bpb', digits: 3, unit: 'bpb',
+      series: { tag: 'train/bpb', points },
+    },
+    payload: {
+      series: [
+        { tag: 'train/bpb', points },
+        { tag: 'train/heldout_bpb', points: [[1, 2.60], [2, 2.50], [3, 2.40]] },
+        { tag: 'sealed/bpb', points: [[1, 2.44], [2, 2.38], [3, 2.30]] },
+      ],
+      breaks: [],
+    },
+  }
+}
+
+/** The same chart with the seed-size line, for the right axis' own entry. */
+const LEGEND_OVERLAY = {
+  tag: 'train/seed_model_params', label: 'seed params', unit: 'params', digits: 1,
+  series: {
+    tag: 'train/seed_model_params', source: 'fixture',
+    points: [[1, 17.1], [2, 17.1], [3, 22.2]],
+  },
+}
+
+/**
+ * A chart mounted under the hook renderer with a hidden-tags list a test can press.
+ *
+ * `hidden` is deliberately the SHARED list the panel would keep, so pressing a name mutates it and the
+ * getter hands the new value to the next render - the same wiring `setHiddenSeries` gives the real
+ * panel.
+ */
+function mountLegendChart({ spec, payload, overlay = null, hidden = [] }) {
+  const shelf = { hidden }
+  const props = {
+    spec, payload, overlay,
+    get hiddenSeries() { return shelf.hidden },
+    onToggleSeries: (tag) => {
+      shelf.hidden = shelf.hidden.includes(tag)
+        ? shelf.hidden.filter((item) => item !== tag)
+        : [...shelf.hidden, tag]
+    },
+  }
+  const view = mountHooks(t.SeriesChart, props)
+  const tree = () => withDispatchedHooks(view.dispatcher, () => view.render())
+  const entryFor = (tag) => elementsWithClass(tree(), 'dshtd-legend-item')
+    .find((entry) => entry.props['data-series'] === tag)
+  const lineKeys = () => elementsWithClass(tree(), 'dshtd-family-line')
+    .concat(elementsWithClass(tree(), 'dshtd-family-line-sparse'))
+    .map((path) => path.props.key)
+  /** Press one name the way a reader does, then re-render as the panel would. */
+  const press = async (tag) => { entryFor(tag).props.onClick(); await Promise.resolve() }
+  return { shelf, tree, entryFor, lineKeys, press }
+}
+
+test('clicking a line in the legend hides it, and clicking it again draws it back', async () => {
+  const { spec, payload } = legendChartFixture()
+  const chart = mountLegendChart({ spec, payload })
+  assert.deepEqual(chart.lineKeys().sort(),
+    ['family-sealed/bpb', 'family-train/heldout_bpb'],
+    'both family lines are on the chart before anything is pressed')
+
+  // A NAME IS A REAL BUTTON, AND IT SAYS WHICH WAY IT WILL GO. A span with a click handler would pass a
+  // mouse test and fail every keyboard, focus and screen-reader one - this file has shipped that
+  // mistake once already.
+  const entry = chart.entryFor('train/heldout_bpb')
+  assert.ok(entry, 'the held-out line must be named in the legend')
+  assert.equal(entry.type, 'button', 'the name is a button, not a clickable span')
+  assert.equal(entry.props.type, 'button')
+  assert.equal(entry.props['aria-pressed'], 'true')
+  assert.equal(entry.props['data-hidden'], 'false')
+  assert.match(entry.props.title, /Press to hide this line/)
+
+  await chart.press('train/heldout_bpb')
+  assert.ok(!chart.lineKeys().includes('family-train/heldout_bpb'),
+    'pressing the held-out name takes that line off the chart')
+  assert.ok(chart.lineKeys().includes('family-sealed/bpb'),
+    'and leaves every other line where it was')
+  const hidden = chart.entryFor('train/heldout_bpb')
+  assert.equal(hidden.props['data-hidden'], 'true', 'the entry says the line is off')
+  assert.equal(hidden.props['aria-pressed'], 'false', 'and a screen reader hears it')
+  assert.match(hidden.props.title, /is hidden\. Press to draw this line again/)
+  assert.match(textOf(chart.tree()), /1 hidden/,
+    'the legend summary still says how many of the axis lines are switched off')
+
+  await chart.press('train/heldout_bpb')
+  assert.deepEqual(chart.lineKeys().sort(),
+    ['family-sealed/bpb', 'family-train/heldout_bpb'],
+    'pressing the name again puts the line back')
+  assert.equal(chart.entryFor('train/heldout_bpb').props['data-hidden'], 'false')
+})
+
+test('hiding the chart’s own line takes its curve, its floating value and its two overview views', async () => {
+  const { spec, payload } = legendChartFixture()
+  const chart = mountLegendChart({ spec, payload })
+  assert.equal(liveLine(chart.tree()).length, 1, 'the primary curve is drawn')
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-rail').length, 1, 'with its value rail')
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-overview').length, 1, 'and its timeline strip')
+
+  await chart.press('train/bpb')
+  assert.equal(liveLine(chart.tree()).length, 0, 'a hidden primary draws no curve')
+  // **THE RAIL AND THE STRIP ARE VIEWS OF THIS SERIES**, so they go with it: leaving them behind would
+  // draw the line the reader switched off, in two other places, with nothing saying why.
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-rail').length, 0, 'the rail is that series')
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-overview').length, 0, 'and so is the strip')
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-current')
+    .filter((label) => label.props['data-series'] === 'primary').length, 0,
+  'nor does its floating reading survive it')
+  assert.ok(chart.lineKeys().includes('family-train/heldout_bpb'),
+    'while the family lines it was drawn beside stay on the frame')
+  // AND THE AXIS IS UNMOVED, which is the rule every switch in this file follows: hiding a line is a
+  // statement about the picture, not about how much run there has been.
+  assert.match(textOf(chart.tree()), /3 lines on the left axis share one scale/)
+})
+
+test('the second line is switched off from its own legend entry, and the frame gets the room back', async () => {
+  const { spec, payload } = legendChartFixture()
+  const chart = mountLegendChart({ spec, payload, overlay: LEGEND_OVERLAY })
+  assert.ok(elementsWithClass(chart.tree(), 'dshtd-overlay-line').length >= 1,
+    'the seed-size line is drawn against the right axis')
+  const entry = chart.entryFor('train/seed_model_params')
+  assert.ok(entry, 'and it is named in the legend')
+  assert.match(textOf(entry), /RIGHT axis/, 'with the axis its scale sits on')
+
+  await chart.press('train/seed_model_params')
+  assert.equal(elementsWithClass(chart.tree(), 'dshtd-overlay-line').length, 0,
+    'pressing its name takes it off the chart')
+  const hidden = chart.entryFor('train/seed_model_params')
+  assert.ok(hidden, 'but the entry STAYS, because it is the only way to draw the line again')
+  assert.equal(hidden.props['data-hidden'], 'true')
+  assert.match(textOf(hidden), /RIGHT axis/, 'and it still says which axis it belongs to')
+
+  await chart.press('train/seed_model_params')
+  assert.ok(elementsWithClass(chart.tree(), 'dshtd-overlay-line').length >= 1,
+    'pressing it again draws the line back')
+})
+
+test('a chart whose every line was hidden says so instead of "no points in this window"', () => {
+  const { spec, payload } = legendChartFixture()
+  const chart = mountLegendChart({
+    spec, payload, hidden: ['train/bpb', 'train/heldout_bpb', 'sealed/bpb'],
+  })
+  const note = elementsWithClass(chart.tree(), 'dshtd-window-note')
+  assert.equal(note.length, 1, 'a blank frame must say why it is blank')
+  assert.match(textOf(note[0]), /every line is hidden/)
+  assert.match(textOf(note[0]), /press a name in the legend/, 'and what to do about it')
+  assert.doesNotMatch(textOf(note[0]), /no points in this window/,
+    'a chart switched off is not a chart with no data')
+})
+
+test('a window holding only hidden lines says they are hidden, not that there are no points', () => {
+  const { points, spec } = legendChartFixture()
+  const payload = {
+    series: [
+      { tag: 'train/bpb', points },
+      { tag: 'train/heldout_bpb', points: [[30, 2.60], [31, 2.50]] },
+    ],
+    breaks: [],
+  }
+  t.rememberWindow(spec.tag, { lo: 1, hi: 3 })
+  try {
+    const chart = mountLegendChart({ spec, payload, hidden: ['train/bpb'] })
+    const note = elementsWithClass(chart.tree(), 'dshtd-window-note')
+    assert.equal(note.length, 1, 'the frame is blank and must say why')
+    assert.match(textOf(note[0]), /hidden by your switches/)
+    assert.doesNotMatch(textOf(note[0]), /no points in this window/)
+  } finally {
+    t.rememberWindow(spec.tag, null)
+  }
+})
+
+test('the hidden lines belong to the reader and outlive the component', () => {
+  assert.deepEqual(t.rememberedHiddenSeries('session-a'), [])
+  t.rememberHiddenSeries('session-a', ['sealed/bpb', 'checkpoint_bpb/train_bpb'])
+  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'checkpoint_bpb/train_bpb'])
+  assert.deepEqual(t.rememberedHiddenSeries('session-b'), [],
+    'two sessions must not fight over one list')
+  const list = t.rememberedHiddenSeries('session-a')
+  list.push('train/ppl')
+  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'checkpoint_bpb/train_bpb'],
+    'a copy, so a later edit of the reader\'s list cannot reach back into the store')
+})
 
 
 test('the default zoom is the live arc’s own, so another arc’s outlier cannot flatten it', () => {

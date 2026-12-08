@@ -186,6 +186,10 @@ window.__ModuleLoader__.load({
       legend: 'dshtd-legend',
       legendItem: 'dshtd-legend-item',
       legendSwatch: 'dshtd-legend-swatch',
+      //: The name inside a legend entry. Its own element because a hidden line strikes the NAME through,
+      //: and a strike on the whole button would also cross the swatch - which carries the line's colour
+      //: and is the part a reader is trying to find.
+      legendLabel: 'dshtd-legend-label',
       footnote: 'dshtd-footnote',
     }
 
@@ -659,6 +663,27 @@ window.__ModuleLoader__.load({
 }
 .${CLASS.legend} { display: flex; flex-wrap: wrap; gap: 10px; color: var(--dsw-alias-label-tertiary, #8a8a8a); font-size: 10px; }
 .${CLASS.legendItem} { display: inline-flex; align-items: center; gap: 4px; }
+/* **A LEGEND ENTRY IS A BUTTON NOW: THE NAME IS THE CONTROL THAT HIDES ITS LINE.** The user's request,
+   8 December 2026: *"i should be able to hide individual series by clicking on their names in the
+   legend"*. A button and not a span with a click handler, for the reason every other switch in this file
+   is one: focus, Enter/Space activation, a screen reader's pressed state and the browser's own keyboard
+   behaviour come for free - and this file has already shipped an interactive span that could not be
+   clicked. The reset is written out because a button carries the browser's own chrome - a face, a border
+   and a font that are not the legend's. */
+button.${CLASS.legendItem} {
+  background: none; border: 0; margin: 0; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-align: left;
+}
+button.${CLASS.legendItem}:hover { color: var(--dsw-alias-label-primary, #f0f0f0); }
+button.${CLASS.legendItem}:focus-visible {
+  outline: 1px dashed var(--dsw-alias-border-l1, #6a6a6a); outline-offset: 2px;
+}
+/* **A HIDDEN LINE KEEPS ITS NAME, STRUCK THROUGH.** The entry is the only way back, so it stays in the
+   list; the strike is the channel that says "off" without relying on colour - the same reasoning as the
+   category switches - and the data-hidden attribute is the hook the tests read. The swatch keeps the
+   line's colour (dimmed with the whole entry) so the reader can still tell WHICH line they turned off. */
+.${CLASS.legendItem}[data-hidden='true'] { opacity: 0.5; }
+.${CLASS.legendItem}[data-hidden='true'] .${CLASS.legendLabel} { text-decoration: line-through; }
 .${CLASS.notice} {
   border: 1px solid var(--dsw-alias-state-warn-secondary, #7a5520); border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1, #1d1d1d); padding: 10px 12px;
@@ -1676,6 +1701,35 @@ window.__ModuleLoader__.load({
     /** Remember whether one session has the older run's values switched off. */
     function rememberHideOlder(sessionId, hidden) {
       hideOlderBySession.set(sessionId ?? '', hidden === true)
+    }
+
+    /**
+     * **THE LINES ONE SESSION HAS SWITCHED OFF, BY TAG.**
+     *
+     * The user's request, 8 December 2026: *"i should be able to hide individual series by clicking on
+     * their names in the legend"*. A hidden line is the READER's state and not the payload's - the next
+     * snapshot poll must not put it back - so it lives here beside the switch stores, and for the same
+     * reason: the pane remounts a tab body on events the reader did not cause, and a line that reappeared
+     * on the next poll would look like a control that never worked.
+     *
+     * **KEYED PER SESSION, LIKE `hiddenKinds` AND THE SERIES CHOICE**: two tabs on two sessions must not
+     * fight over one list. **A TAG AND NOT A POSITION**, because the family is recomputed from the payload
+     * on every revision and a positional index would hide a different line as the snapshot changes. A tag
+     * the reader hid and the producer has since stopped serving is simply not drawn; nothing is pruned,
+     * and if the line comes back it comes back hidden, which is what the reader asked for.
+     */
+    const hiddenSeriesBySession = new Map()
+
+    /** The line tags one session has hidden, or [] for none. */
+    function rememberedHiddenSeries(sessionId) {
+      // A COPY, so a caller that edits what it is handed cannot reach back into the store - the same
+      // rule `rememberedHiddenKinds` follows.
+      return [...(hiddenSeriesBySession.get(sessionId ?? '') ?? [])]
+    }
+
+    /** Remember the line tags one session has hidden. */
+    function rememberHiddenSeries(sessionId, tags) {
+      hiddenSeriesBySession.set(sessionId ?? '', [...(tags ?? [])])
     }
 
     /** What the reader has chosen for one session, or null for the default. */
@@ -3500,12 +3554,25 @@ window.__ModuleLoader__.load({
      */
     function SeriesChart({ spec, payload, overlay = null, hiddenKinds = [],
       hideOlder = false, onToggleKind = null,
-      onToggleOlder = null }) {
+      onToggleOlder = null, hiddenSeries = [], onToggleSeries = null }) {
       // AN EMPTY PRIMARY IS A REAL STATE: a bpb-less corpus still has a sealed bpb reading and the
       // history fan, and `availableSeries` offers the chip for those family lines. The chart's own
       // line is then empty on purpose - drawing the first family member here would duplicate it,
       // because `familyMembers` already draws it.
       const points = spec.primaryMissing === true ? [] : spec.series.points
+      // **THE LINES THE READER HAS HIDDEN, BY TAG, AND THE CHIP'S OWN TAG RESOLVED ONCE.**
+      //
+      // The set is the one state this chart takes from the reader's legend clicks; see
+      // `rememberedHiddenSeries` for why it is a tag list that lives outside the component. `ownTag`
+      // resolves the same way `family` does below - the tag may live on the spec or on the series -
+      // because the legend's first entry is keyed on it and a mismatch would make the chip's own line
+      // the one line the legend could not switch off.
+      const hiddenTagSet = React.useMemo(
+        () => new Set(Array.isArray(hiddenSeries) ? hiddenSeries : []), [hiddenSeries])
+      const ownTag = typeof spec.tag === 'string' && spec.tag !== ''
+        ? spec.tag
+        : (spec.series && typeof spec.series.tag === 'string' ? spec.series.tag : '')
+      const primaryHidden = hiddenTagSet.has(ownTag)
       const breaks = React.useMemo(() => breakView(payload), [payload])
       // `null` IS the whole run, so "never zoomed" and "reset" are one state and
       // the readout cannot disagree with the picture. A window the reader left
@@ -3550,7 +3617,8 @@ window.__ModuleLoader__.load({
       // The seed model's size, when the snapshot carries it, drawn as a second
       // line against the axis on the right. Its own samples are resampled onto
       // this series' x values, so both lines live in one coordinate system.
-      const second = overlay === null || overlay === undefined ? null : overlay
+      const second = overlay === null || overlay === undefined || hiddenTagSet.has(overlay.tag)
+        ? null : overlay
       // The markers whose category is switched on, in leg order.
       const markers = React.useMemo(() => shownMarkers(breaks.markers, hiddenKinds),
         [breaks, hiddenKinds])
@@ -3559,7 +3627,10 @@ window.__ModuleLoader__.load({
       // visible ones - because switching the ROLLBACK category off is a request
       // about the marker and not about whether the discarded values look live.
       const ghostAt = rollbackPoint(breaks.markers)
-      const ghostIsShown = ghostAt !== null && hideOlder !== true
+      // **THE GHOST IS PART OF THE PRIMARY SERIES' OWN HISTORY, SO HIDING THAT SERIES HIDES IT TOO.**
+      // The discarded chain is the prefix of the same series the primary line draws; leaving it on the
+      // frame after its line was switched off would draw the reader a curve they asked to take away.
+      const ghostIsShown = ghostAt !== null && hideOlder !== true && !primaryHidden
       // THE TWO PASSES SHARE AN ORIGIN, so a reader compares pass 2's third leg
       // with pass 1's third leg instead of hunting for the new chain at the far
       // right of an axis that starts at the run's first leg. The user's words,
@@ -3733,6 +3804,27 @@ window.__ModuleLoader__.load({
       // The RAIL still keeps everything (`fullValues` below), so a reader can drag out to the
       // other arcs' values; only the window the chart OPENS on is the live arc's.
       const OLDER_ONLY_ROLES = new Set(['history', 'discarded'])
+      // **WHAT THE READER HAS LEFT ON THE PICTURE, IN ONE EXPRESSION.**
+      //
+      // The READER has two ways to take a line off a chart now: the history switch (other arcs) and the
+      // legend, which switches THIS arc's own lines off one at a time - the user's request of 8 December
+      // 2026: *"i should be able to hide individual series by clicking on their names in the legend"*.
+      // The two compose here rather than in two places: a chart that applied one and not the other would
+      // draw a line a switch says is off.
+      //
+      // **THE FILTER IS AT DRAW TIME AND NOT IN THE EXTENT.** The axis keeps every line's values, for
+      // the reason the note below states about the history switch: "the switch controls what is DRAWN,
+      // not what the frame is scaled to", so switching a line off cannot rescale the chart under the
+      // lines that are left - a reader comparing two curves against one axis would find the axis had
+      // moved when they were not looking at it.
+      const shownFamily = React.useMemo(() => {
+        const visible = hideOlder === true
+          ? family.filter((member) => !OLDER_ONLY_ROLES.has(member.role))
+          : family
+        return visible.filter((member) => !hiddenTagSet.has(member.tag))
+      }, [family, hideOlder, hiddenTagSet])
+      const shownFamilyPoints = React.useMemo(
+        () => shownFamily.flatMap((member) => member.series.points), [shownFamily])
       const liveFamilyPoints = React.useMemo(
         () => family.filter((member) => !OLDER_ONLY_ROLES.has(member.role))
           .flatMap((member) => member.series.points), [family])
@@ -3807,9 +3899,30 @@ window.__ModuleLoader__.load({
       // has no points (`primaryMissing`) draws the sealed/corpus/history lines and NOTHING on the
       // train chain, so a check that only looked at the primary said "no points in this window"
       // over a frame with a dozen lines on it.
-      const familyInWindow = familyPoints.some(
+      const familyInWindow = shownFamilyPoints.some(
         (point) => point[0] >= range.lo && point[0] <= range.hi)
-      const windowIsEmpty = !familyInWindow && inside.length === 0 && drawablePoints < 2
+      const windowIsEmpty = !familyInWindow
+        && (primaryHidden || (inside.length === 0 && drawablePoints < 2))
+      // **WHAT THE READER SWITCHED OFF IS NOT "NO POINTS", AND THE TWO LOOK IDENTICAL ON A BLANK FRAME.**
+      // This is the same distinction the hidden old chain forced (see the note drawn below): a window
+      // that holds nothing because every line in it is hidden is a switch, not a fault, and saying "no
+      // points in this window" would send the reader hunting for a rendering bug. `hiddenInWindow` is
+      // what lets the note below tell them apart, and `allLeftHidden` is the whole-chart case: every line
+      // on the left axis is off, so there is nothing to say about a window at all.
+      const hiddenInWindow =
+        (primaryHidden && inside.length > 0)
+        || family.some((member) => hiddenTagSet.has(member.tag)
+          && member.series.points.some(
+            (point) => point[0] >= range.lo && point[0] <= range.hi))
+      const allLeftHidden = primaryHidden && shownFamily.length === 0
+      //: How many lines the reader has switched off, across both axes. It is a COUNT for the same reason
+      //: `hiddenMarkerCount` is one: an absent line and a line the reader hid look identical on a frame,
+      //: and the count is the only thing that can tell them apart. It is read by the legend's summary
+      //: sentence and by the chart's accessible name, so a reader who cannot see the legend still learns
+      //: that something was switched off.
+      const hiddenLineCount = (primaryHidden ? 1 : 0)
+        + family.filter((member) => hiddenTagSet.has(member.tag)).length
+        + (overlay !== null && overlay !== undefined && hiddenTagSet.has(overlay.tag) ? 1 : 0)
       // The frame is widened by the overlay's gutter ONLY when there is a second
       // axis to write in, so a snapshot without one gets the frame this tab has
       // always drawn.
@@ -4106,7 +4219,7 @@ window.__ModuleLoader__.load({
       const overlayInView = inView(overlayChains.live.flat())
         || (ghostIsShown && inView(overlayChains.older.flat()))
       const valueLabels = currentValueLabels([
-        newestPrimary === undefined || !primaryInView ? null : {
+        newestPrimary === undefined || !primaryInView || primaryHidden ? null : {
           kind: 'primary',
           ink: PRIMARY_INK,
           y: projectY(newestPrimary[1]),
@@ -4332,10 +4445,9 @@ window.__ModuleLoader__.load({
       // and corpus are THIS arc's own readings and must survive it, or the switch silently removes
       // a measurement the run is making.
       // THE SAME SET AS THE BOUNDS ABOVE (`OLDER_ONLY_ROLES`, defined with them): history and
-      // discarded are the other arcs' values, and they are what this switch takes off.
-      const shownFamily = hideOlder === true
-        ? family.filter((member) => !OLDER_ONLY_ROLES.has(member.role))
-        : family
+      // discarded are the other arcs' values, and they are what this switch takes off. The three-way
+      // composition of this switch, the legend's per-line switches and the raw family is the
+      // `shownFamily` memo above, written once so no two call sites can disagree.
       if (shownFamily.length > 0) {
         // THE BACKGROUND LINES PAINT FIRST. An SVG later element covers an earlier one, so the
         // fan and this run's discarded passes are drawn before the live registers, not over them.
@@ -4400,7 +4512,12 @@ window.__ModuleLoader__.load({
       // the WHOLE series and not from what is in the window, so zooming in does not turn a per-leg
       // family into a sparse one and out again.
       const sparseReadings = isSparseReadings(points)
-      if (liveDrawn.length >= 2) {
+      // **A HIDDEN PRIMARY DRAWS NOTHING, AND THAT IS DECIDED HERE AND NOWHERE ELSE.** The points stay
+      // in `points` and in every extent - the x origin, the rollback split, the axis bounds and the
+      // accessible label's count all read them - so emptying them would move the frame. Hiding is a
+      // property of the DRAWING, which is what this gate is; the ghost above and the rail below are
+      // gated on the same flag because they are views of this same series.
+      if (!primaryHidden && liveDrawn.length >= 2) {
         // A SERIES TAKEN ON A CADENCE IS DRAWN AS ITS READINGS. The line between two readings is not a
         // measurement - nothing was scored on the legs between them - so it is dashed, which is what
         // this tab already uses for a line whose values are real but whose life is not continuous
@@ -4443,7 +4560,7 @@ window.__ModuleLoader__.load({
             }))
           }
         }
-      } else if (liveDrawn.length === 1) {
+      } else if (!primaryHidden && liveDrawn.length === 1) {
         // One sample is a dot, not a line: a single M draws nothing at all.
         children.push(React.createElement('circle', {
           key: 'only', className: CLASS.dot,
@@ -4458,7 +4575,7 @@ window.__ModuleLoader__.load({
       }
 
       const newest = newestPrimary
-      if (newest !== undefined && newest[0] >= range.lo && newest[0] <= range.hi) {
+      if (!primaryHidden && newest !== undefined && newest[0] >= range.lo && newest[0] <= range.hi) {
         children.push(React.createElement('circle', {
           key: 'newest', className: CLASS.dot,
           cx: projectX(newest[0]), cy: projectY(newest[1]), r: READING_DOT_RADIUS,
@@ -4487,7 +4604,16 @@ window.__ModuleLoader__.load({
         }
       }
 
-      if (windowIsEmpty) {
+      if (allLeftHidden) {
+        // **EVERY LINE ON THIS CHART IS OFF, AND THAT IS A STATE THE FRAME MUST NAME.** A blank chart
+        // with no note is indistinguishable from a broken one; the note also says what to do about it,
+        // because the control that did this is the legend above, and a reader who scrolled past it needs
+        // the sentence more than they need the legend's hover text.
+        children.push(React.createElement('text', {
+          key: 'windowempty', className: CLASS.windowNote,
+          x: CHART.padLeft + innerWidth / 2, y: CHART.padTop + innerHeight / 2, textAnchor: 'middle',
+        }, 'every line is hidden · press a name in the legend to draw it again'))
+      } else if (windowIsEmpty) {
         // A window with nothing in it and a window whose only points the reader
         // switched off look identical and are not the same fact: the second one
         // has values on screen one press away, and a note that said "no points"
@@ -4498,7 +4624,9 @@ window.__ModuleLoader__.load({
           x: CHART.padLeft + innerWidth / 2, y: CHART.padTop + innerHeight / 2, textAnchor: 'middle',
         }, olderHere
           ? "only the older run's values are in this window · OLDER RUN below draws them"
-          : 'no points in this window · Reset shows the run'))
+          : (hiddenInWindow
+            ? 'the lines here are hidden by your switches · press their names in the legend to draw them'
+            : 'no points in this window · Reset shows the run')))
       }
 
       const atFloor = range.hi - range.lo <= (bounds.hi - bounds.lo) * MIN_WINDOW_FRACTION * 1.01
@@ -4567,6 +4695,10 @@ window.__ModuleLoader__.load({
           + `${hiddenMarkerCount > 0
             ? `, and ${hiddenMarkerCount} more hidden by the category switches`
             : ''}.`
+          + `${hiddenLineCount > 0
+            ? ` ${hiddenLineCount} line${hiddenLineCount === 1 ? '' : 's'} hidden by your legend `
+              + 'switch; its name is still in the legend, which draws it again.'
+            : ''}`
           + `${ghostAt === null ? ''
             : ` This run rolled back at leg ${ghostAt}, so both passes are drawn from`
               + ' their own first leg and the older one is ghosted.'}${overlaySentence}`,
@@ -4605,7 +4737,11 @@ window.__ModuleLoader__.load({
       // read the state it just set; every brush surface in this component keeps a ref that is written
       // on each render, and the rail is no exception.
       railBrushRef.current = brush !== null && brush.rail === true ? brush : null
-      const rail = liveChain.length < 2 ? null : React.createElement('svg', {
+      // **A HIDDEN PRIMARY TAKES THE RAIL WITH IT, because the rail IS this series:** it draws the primary
+      // chain's values over the whole extent and its window is the primary chain's value window. This is
+      // the same state a chip with no primary line already reaches (`liveChain.length < 2`, the
+      // `primaryMissing` case), so the branch needs no new geometry - only the flag.
+      const rail = primaryHidden || liveChain.length < 2 ? null : React.createElement('svg', {
         ref: railRef,
         className: CLASS.rail,
         viewBox: `0 0 ${RAIL.width} ${RAIL.height}`,
@@ -4699,7 +4835,9 @@ window.__ModuleLoader__.load({
           x1: projectOverviewX(chainX(marker.leg)), x2: projectOverviewX(chainX(marker.leg)),
           y1: OVERVIEW.padTop, y2: OVERVIEW.padTop + overviewHeight,
         }))
-      const overview = olderChain.length + liveChain.length < 2 ? null : React.createElement('svg', {
+      // AND THE STRIP GOES WITH THE RAIL, for the same reason: its line is the primary chain, and a
+      // hidden line must not reappear in the overview after it was switched off above.
+      const overview = primaryHidden || olderChain.length + liveChain.length < 2 ? null : React.createElement('svg', {
         ref: overviewRef,
         className: CLASS.overview,
         viewBox: `0 0 ${CHART.width} ${OVERVIEW.height}`,
@@ -4786,59 +4924,99 @@ window.__ModuleLoader__.load({
       // the entries come from `legendEntries` rather than from a template string written here.
       const legendIndex = payload === null || payload === undefined ? new Map() : seriesIndex(payload)
       const legendLeft = legendEntries(spec, family, legendIndex)
-      // **AND IT IS DRAWN ONLY WHEN THERE IS SOMETHING TO NAME.** MEASURED: this test file asserts that a
-      // snapshot with no seed size draws no overlay legend - *"an axis with no numbers on it is furniture,
-      // not information"* - and that reasoning holds here too. **A chart with one line and no overlay has
-      // nothing for a legend to distinguish**, so the block is skipped rather than drawn with one entry.
+      // **THE SECOND LINE STAYS LISTED EVEN WHEN THE READER HIDES IT.** `second` is what the frame DRAWS
+      // (null once hidden), but the legend reads the resolved `overlay`, because an entry that vanished
+      // with its line would be a line nobody could ever draw again. That is the whole reason the legend
+      // is the control: it is the only place a hidden line can be named.
+      const legendRight = overlay === null || overlay === undefined ? null : overlay
+      // **AND IT IS DRAWN ONLY WHEN THERE IS SOMETHING TO DISTINGUISH.** MEASURED: this test file asserts
+      // that a snapshot with no seed size draws no overlay legend - *"an axis with no numbers on it is
+      // furniture, not information"* - and that reasoning holds here too. A chart with one line and no
+      // overlay has nothing for a legend to distinguish.
       const hasRight = second !== null
-      // **`legendLeft` ALREADY CONTAINS THE CHIP'S OWN LINE, SO IT IS THE COUNT OF LINES ON THE FRAME.**
-      // MEASURED, and this is why the condition below must not add one: `legendEntries(spec, ...)` always
-      // pushes the chip's own entry first and then the family - see its body - so `legendLeft.length` IS the
-      // number of left-axis lines. The first version of this line wrote `legendLeft.length + 1`, which
-      // counted the chip's line twice and therefore **drew a legend on a chart with a single line**, which
-      // the suite's "an axis with no numbers on it is furniture" test caught.
-      const legend = (!hasRight && legendLeft.length < 2) ? null
-        : React.createElement('div', { className: CLASS.overlayLegend },
-          ...legendLeft.map((entry) => React.createElement('span', {
-            key: `legend-${entry.key}`, className: CLASS.legendItem, 'data-series': entry.key,
-          },
-          React.createElement('span', {
+      const hiddenLeftCount = legendLeft.filter((entry) => hiddenTagSet.has(entry.key)).length
+      /**
+       * ONE LEGEND ENTRY: A LINE'S NAME AND ITS SWATCH, AND - WHEN THE CHART CAN TOGGLE - THE CONTROL.
+       *
+       * **THE NAME IS THE CONTROL, WHICH IS THE USER'S REQUEST OF 8 DECEMBER 2026:** *"i should be able
+       * to hide individual series by clicking on their names in the legend"*. It is a real `<button>`,
+       * for the reason `categoryToggle` is one and an earlier interactive span in this file was not: focus,
+       * Enter/Space, a screen reader's pressed state and the browser's keyboard handling come for free.
+       *
+       * **A HIDDEN LINE KEEPS ITS ENTRY, STRUCK THROUGH.** The entry is the only way back, so it stays
+       * named; the strike is the channel that says "off" without relying on hue - the category switches'
+       * own rule - and `data-hidden` is the hook the tests read. The reader is told both states in words
+       * in the title, because a legend entry that only got dimmer is a control a screen reader cannot hear.
+       *
+       * **THE SWATCH IS DRAWN FROM THE ENTRY'S OWN INK, DASH AND WEIGHT, SO IT CANNOT DISAGREE WITH THE
+       * LINE.** MEASURED, the user: *"the legend seems to suggest that it should be some blue shade"* while
+       * the line was white, and *"in the graph it is actually a dashed line, whereas the legend seems to
+       * suggest that it should be a solid line."* Both were the same fault: the swatch and the line were
+       * styled by different mechanisms. One entry supplies both properties to both places.
+       */
+      const legendEntryNode = (entry, options = {}) => {
+        const hidden = hiddenTagSet.has(entry.key)
+        const rightAxis = options.rightAxis === true
+        // **THE UNIT IS OMITTED WHEN IT IS THE SAME WORD AS THE LABEL** - `bpb (bpb)` was the literal
+        // string the user objected to on 16 October 2026 - and the side of the frame is stated ONCE below
+        // rather than repeated on every entry, except for the right axis, which appears on exactly one
+        // line and is doing work there.
+        const text = rightAxis
+          ? `${entry.label} (${entry.unit || 'no unit'}) · RIGHT axis`
+          : (entry.unit && entry.unit !== entry.label ? `${entry.label} (${entry.unit})` : entry.label)
+        const swatch = rightAxis
+          ? React.createElement('span', { className: CLASS.overlaySwatch })
+          : React.createElement('span', {
             className: CLASS.legendSwatch,
-            // **THE SWATCH IS DRAWN FROM THE ENTRY'S OWN INK AND DASH, SO IT CANNOT DISAGREE WITH THE LINE.**
-            // MEASURED, the user: *"the legend seems to suggest that it should be some blue shade"* while the
-            // line was white, and *"in the graph it is actually a dashed line, whereas the legend seems to
-            // suggest that it should be a solid line."* **Both were the same fault: the swatch and the line
-            // were styled by different mechanisms.** The swatch carried an inline `borderTopColor` while the
-            // line relied on a CSS variable, and every swatch was solid while the sealed line was dashed.
-            // One entry now supplies both properties to both places.
             style: {
               ...(entry.ink === null || entry.ink === undefined
                 ? {} : { borderTopColor: entry.ink }),
               ...(entry.dash === null || entry.dash === undefined
                 ? {} : { borderTopStyle: 'dashed' }),
-              // **AND THE WEIGHT, or two solid blue swatches describe two lines a reader still cannot tell
-              // apart.** The held-out register is drawn lighter on the chart and its swatch is lighter here
-              // for the same reason.
+              // **AND THE WEIGHT, or two solid blue swatches describe two lines a reader still cannot
+              // tell apart.** The held-out register is drawn lighter on the chart and its swatch is
+              // lighter here for the same reason.
               ...(entry.opacity === null || entry.opacity === undefined || entry.opacity === 1
                 ? {} : { opacity: String(entry.opacity) }),
             },
-          }),
-          // **THE LABEL, AND NOTHING THAT REPEATS IT. THE USER'S FOURTH REPORT, 16 October 2026:**
-          // *"there is some redundancy where the graph/chip name seems to also be present in the legend
-          // which is not useful."*
-          //
-          // TWO REDUNDANCIES, AND THIS DROPS BOTH. **The unit is already omitted when it is the same word as
-          // the label** - `bpb (bpb)` was the literal string the user objected to two rounds ago - and now
-          // **`· LEFT axis` is gone from every entry too**: it is the same three words repeated on four
-          // consecutive lines, and a reader learns which side the lines are on from the first entry and is
-          // then told three more times. **The axis is stated ONCE, below**, where it can be read as the axis'
-          // own fact rather than as part of each line's name.
-          (entry.unit && entry.unit !== entry.label ? `${entry.label} (${entry.unit})` : entry.label))),
-          hasRight
-            ? React.createElement('span', { className: CLASS.legendItem },
-              React.createElement('span', { className: CLASS.overlaySwatch }),
-              `${second.label} (${second.unit || 'no unit'}) · RIGHT axis`)
-            : null,
+          })
+        const label = React.createElement('span', { className: CLASS.legendLabel }, text)
+        const shared = {
+          key: `legend-${entry.key}`, className: CLASS.legendItem, 'data-series': entry.key,
+        }
+        // A chart mounted without a toggle callback (a test, or a host that cannot change the reader's
+        // state) keeps the plain name: a button that does nothing is worse than a name that cannot be
+        // clicked, and the app always passes the callback.
+        if (typeof onToggleSeries !== 'function') {
+          return React.createElement('span', shared, swatch, label)
+        }
+        return React.createElement('button', {
+          ...shared, type: 'button',
+          'data-hidden': hidden ? 'true' : 'false',
+          'aria-pressed': hidden ? 'false' : 'true',
+          title: hidden
+            ? `${text} is hidden. Press to draw this line again.`
+            : `${text}. Press to hide this line.`,
+          onClick: () => onToggleSeries(entry.key),
+        }, swatch, label)
+      }
+      // **`legendLeft` ALREADY CONTAINS THE CHIP'S OWN LINE, SO IT IS THE COUNT OF LINES ON THE FRAME.**
+      // MEASURED, and this is why the condition below must not add one: `legendEntries(spec, ...)` always
+      // pushes the chip's own entry first and then the family - see its body - so `legendLeft.length` IS
+      // the number of left-axis lines. The first version of this line wrote `legendLeft.length + 1`, which
+      // counted the chip's line twice and therefore **drew a legend on a chart with a single line**, which
+      // the suite's "an axis with no numbers on it is furniture" test caught. **A HIDDEN ENTRY IS STILL A
+      // LINE ON THE AXIS** - it keeps its scale and its place in the list - so the count is unchanged by
+      // hiding, and only the summary says how many of them the reader turned off.
+      const legendCount = legendLeft.length + (legendRight === null ? 0 : 1)
+      const legend = legendCount < 2 ? null
+        : React.createElement('div', { className: CLASS.overlayLegend },
+          ...legendLeft.map((entry) => legendEntryNode(entry)),
+          legendRight === null
+            ? null
+            : legendEntryNode({
+              key: legendRight.tag, label: legendRight.label, unit: legendRight.unit,
+            }, { rightAxis: true }),
           // AND THE AXES, SAID ONCE. This is the fact the per-entry suffix was trying to carry, and it is a
           // fact about the FRAME rather than about any one line - see the note above.
           //
@@ -4849,7 +5027,8 @@ window.__ModuleLoader__.load({
           // chart.
           React.createElement('span', { className: CLASS.hint },
             `the ${legendLeft.length} line${legendLeft.length === 1 ? '' : 's'} on the left axis share one scale`
-            + (hasRight ? '; the right axis is separate and on a different scale' : '')))
+            + (hasRight ? '; the right axis is separate and on a different scale' : '')
+            + (hiddenLeftCount > 0 ? ` · ${hiddenLeftCount} hidden` : '')))
 
       return React.createElement(React.Fragment, null,
         windowRow,
@@ -5229,12 +5408,19 @@ window.__ModuleLoader__.load({
       // work while looking exactly like a refresh.
       const [hiddenKinds, setHiddenKinds] = React.useState(() => rememberedHiddenKinds(sessionId))
       const [hideOlder, setHideOlder] = React.useState(() => rememberedHideOlder(sessionId))
+      // The lines the reader switched off by clicking their names in the legend, restored for the same
+      // reason the category switches are: the pane remounts this body on events the reader did not cause,
+      // and a line that came back on the next poll would look like a control that never worked.
+      const [hiddenSeries, setHiddenSeries] = React.useState(() => rememberedHiddenSeries(sessionId))
       const [failure, setFailure] = React.useState(null)
       const revisionRef = React.useRef(null)
 
       React.useEffect(() => { rememberSeries(sessionId, chosen) }, [sessionId, chosen])
       React.useEffect(() => { rememberHiddenKinds(sessionId, hiddenKinds) }, [sessionId, hiddenKinds])
       React.useEffect(() => { rememberHideOlder(sessionId, hideOlder) }, [sessionId, hideOlder])
+      React.useEffect(() => {
+        rememberHiddenSeries(sessionId, hiddenSeries)
+      }, [sessionId, hiddenSeries])
 
       /**
        * Switch one marker category off, or back on.
@@ -5256,6 +5442,20 @@ window.__ModuleLoader__.load({
        */
       const toggleOlder = React.useCallback(() => {
         setHideOlder((current) => !current)
+      }, [])
+      /**
+       * Hide one line, or draw it again.
+       *
+       * ONE TAG AT A TIME, and the store holds what is HIDDEN rather than what is shown, for the reason
+       * `hiddenKinds` does: a line the producer adds after the reader expressed a preference must be
+       * DRAWN, and a list of what is shown would leave every future line hidden by default. The tag is
+       * the key and not a position, because the family is recomputed from each snapshot revision.
+       */
+      const toggleSeries = React.useCallback((tag) => {
+        if (typeof tag !== 'string' || tag === '') return
+        setHiddenSeries((current) => (current.includes(tag)
+          ? current.filter((item) => item !== tag)
+          : [...current, tag]))
       }, [])
 
       React.useEffect(() => {
@@ -5467,6 +5667,8 @@ window.__ModuleLoader__.load({
             spec: activeSpec, payload, overlay, hiddenKinds, hideOlder,
             onToggleKind: toggleKind,
             onToggleOlder: toggleOlder,
+            hiddenSeries,
+            onToggleSeries: toggleSeries,
           }),
           // **AND THE FOOTER NO LONGER REPEATS THE CHART'S LEGEND.** It carried a second copy of the left-axis
           // names, added when the chart's own legend was thought to be the only place they could live. **Two
@@ -5698,6 +5900,8 @@ window.__ModuleLoader__.load({
       rememberWindow,
       rememberedHiddenKinds,
       rememberHiddenKinds,
+      rememberedHiddenSeries,
+      rememberHiddenSeries,
       plotGeometry,
       clampChartPixel,
       valueAt,
