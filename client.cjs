@@ -934,6 +934,30 @@ button.${CLASS.legendItem}:focus-visible {
     ]
 
     /**
+     * **THE PPL CARD'S SOURCES, BEST FIRST** (the user, 8 December 2026: *"also show the sealed or val ppl as
+     * a card whichever is available"*).
+     *
+     * THE SEALED READ REPORTS NO PERPLEXITY TODAY. Its report carries `bpb_overall` and the bands' and
+     * themes' bpb, and a perplexity cannot be recovered from bits per BYTE without the byte-per-token
+     * count - so `sealed/ppl` leads the list as a name WAITING FOR A WRITER, and today's card shows the
+     * leg-end VALIDATION perplexity, which is the "val ppl" the user named. When a producer does serve a
+     * sealed ppl it is shown without a client change.
+     *
+     * The phase's own copy (`phase/<corpus>/heldout_ppl`) is not listed here because its tag carries the
+     * corpus: the resolver finds it by SHAPE, so naming the corpora would be a list that goes stale the day
+     * a new phase trains. The per-leg training ppl is the last resort, and the card's label says which of
+     * the three it read - a held-out number and the batch a leg trained on are not interchangeable, which
+     * is the same honesty the bpb card applies.
+     */
+    const PPL_TAGS = [
+      'sealed/ppl',              // the sealed read, when a producer serves one
+      'train/heldout_ppl',       // the leg-end validation perplexity: today's source
+    ]
+    //: The shape of a per-corpus held-out perplexity: `phase/<corpus>/heldout_ppl`. Read by the ppl card's
+    //: resolver and drawn as a family line on the ppl chip; never a chip of its own.
+    const PPL_PHASE_SUFFIX = '/heldout_ppl'
+
+    /**
      * The series drawn as a SECOND LINE on the main chart, best source first.
      *
      * THE SEED MODEL'S OWN SIZE, AND WHY IT IS AN OVERLAY RATHER THAN A CHIP.
@@ -1812,6 +1836,43 @@ button.${CLASS.legendItem}:focus-visible {
     }
 
     /**
+     * The perplexity card's reading: the sealed ppl when a producer serves one, else the held-out VALIDATION
+     * ppl, else the per-leg training ppl - see `PPL_TAGS` for the order and the reason (the user's
+     * instruction of 8 December 2026: *"also show the sealed or val ppl as a card whichever is available"*).
+     *
+     * **THE PHASE'S OWN COPY IS FOUND BY SHAPE.** A per-corpus held-out ppl is `phase/<corpus>/heldout_ppl`,
+     * so listing corpus names here would be a list that goes stale on the next phase; the resolver scans for
+     * the suffix and keeps the newest reading. It sits behind `train/heldout_ppl` because in the current
+     * producer's snapshot the two are the same series, and the plain tag is the stable one to name.
+     *
+     * @param payload - the snapshot body.
+     * @returns the newest point and the tag it came from, or null when the snapshot carries no ppl at all.
+     */
+    function pplReading(payload) {
+      for (const tag of PPL_TAGS) {
+        const point = lastPoint(payload, tag)
+        if (point !== null) return { point, tag }
+      }
+      let newest = null
+      let newestTag = null
+      for (const [tag, item] of seriesIndex(payload)) {
+        if (!tag.startsWith('phase/') || !tag.endsWith(PPL_PHASE_SUFFIX)) continue
+        if (item.points.length === 0) continue
+        const point = item.points[item.points.length - 1]
+        if (newest === null || point[0] > newest[0]) {
+          newest = point
+          newestTag = tag
+        }
+      }
+      if (newest !== null) return { point: newest, tag: newestTag }
+      // **THE TRAINING PPL IS THE LAST RESORT AND THE CARD SAYS SO.** Same rule as the bpb card: the batch a
+      // leg has just trained on is not a held-out reading, and the only thing worse than the fallback is a
+      // reader taking it for the validation number.
+      const training = lastPoint(payload, 'train/ppl')
+      return training === null ? null : { point: training, tag: 'train/ppl' }
+    }
+
+    /**
      * The newest leg any LIVE series carries, or null.
      *
      * **THE LEG TILE IS NOT A PROPERTY OF THE HEADLINE METRIC.** MEASURED 18 October 2026: the
@@ -1847,6 +1908,13 @@ button.${CLASS.legendItem}:focus-visible {
       // the headline reading, so both get a human label rather than falling through to the raw tag.
       if (tag === 'sealed/bpb') return 'sealed bpb'
       if (tag === 'train/heldout_bpb') return 'held-out bpb'
+      // **THE PPL CARD'S SOURCES** (8 December 2026): a sealed ppl is named for the sealed instrument and the
+      // leg-end reading is the VALIDATION ppl - "sealed or val ppl, whichever is available", in the card's own
+      // words. A per-corpus held-out ppl is that same reading under a tag that carries its corpus, so it wears
+      // the same label: the corpus is on the chart's line, not on this card.
+      if (tag === 'sealed/ppl') return 'sealed ppl'
+      if (tag === 'train/heldout_ppl') return 'val ppl'
+      if (typeof tag === 'string' && tag.startsWith('phase/') && tag.endsWith(PPL_PHASE_SUFFIX)) return 'val ppl'
       const spec = INTERESTING.find((item) => item.tag === tag)
       return spec === undefined ? tag : spec.label
     }
@@ -5510,6 +5578,11 @@ button.${CLASS.legendItem}:focus-visible {
       const headline = headlineReading(payload)
       const latestReading = headline === null ? null : headline.point
       const headlineTag = headline === null ? null : headline.tag
+      // THE PPL CARD'S READING, resolved once so the card and its title cannot name different sources - see
+      // `pplReading` for the order: sealed ppl, held-out validation ppl, then the training ppl.
+      const ppl = pplReading(payload)
+      const pplLatest = ppl === null ? null : ppl.point
+      const pplTag = ppl === null ? null : ppl.tag
       // THE LEG TILE'S OWN SOURCE, not the headline's point: a run whose corpus has no bpb still
       // trains legs, and the tile asking "which leg is this" must not answer "no held-out reading".
       const latestLegPoint = latestLeg(payload)
@@ -5575,6 +5648,26 @@ button.${CLASS.legendItem}:focus-visible {
                 ? `${headlineTag}, the per-leg training reading `
                   + '(this snapshot carries no sealed or held-out bpb)'
                 : `${headlineTag}, the held-out reading`)),
+        }),
+        // **THE PPL CARD, THE SEALED BPB CARD'S COMPANION** (the user, 8 December 2026: *"also show the sealed
+        // or val ppl as a card whichever is available"*). The label says which instrument the number came
+        // from - `sealed ppl`, `val ppl` or the training `ppl` - because a held-out perplexity and the batch a
+        // leg trained on are not interchangeable, and the title names the source and the leg.
+        React.createElement(Kpi, {
+          label: pplTag === null ? 'val ppl' : seriesLabel(pplTag),
+          value: pplLatest === null ? '—' : formatValue(pplLatest[1], 1),
+          title: pplTag === null
+            ? 'no sealed, held-out or training perplexity in this snapshot'
+            : (pplTag === 'sealed/ppl'
+              // There is no sealed ppl in today's snapshot format, so this branch is the one that a producer
+              // serving one would light up: the card prefers the sealed read the moment it exists.
+              ? 'sealed/ppl, the sealed read of the saved checkpoint over the held-out partition'
+                + `, last read at leg ${Math.round(pplLatest[0])}`
+              : (pplTag === 'train/ppl'
+                ? 'train/ppl, the per-leg TRAINING perplexity '
+                  + '(this snapshot carries no sealed or held-out ppl)'
+                : `${pplTag}, the held-out validation perplexity`
+                  + `, last read at leg ${Math.round(pplLatest[0])}`)),
         }),
         React.createElement(Kpi, {
           label: 'leg wall',
@@ -5890,6 +5983,10 @@ button.${CLASS.legendItem}:focus-visible {
       latestLeg,
       seriesLabel,
       HEADLINE_TAGS,
+      // THE PPL CARD'S SOURCES AND RESOLVER, exported so a test can pin the order and the shape-based
+      // fallback without mounting a host that can fetch a snapshot.
+      PPL_TAGS,
+      pplReading,
       INTERESTING,
       markerShape,
       MARKER_SHAPES,

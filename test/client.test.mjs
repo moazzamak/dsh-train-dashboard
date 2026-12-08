@@ -800,6 +800,60 @@ test('the sealed read leads, and the training reading is only the last resort', 
   assert.equal(t.seriesLabel('train/bpb'), 'bpb')
 })
 
+test('the ppl card prefers the sealed ppl, then the validation reading, then the training reading', () => {
+  // THE USER, 8 December 2026: *"also show the sealed or val ppl as a card whichever is available"*. The
+  // sealed read reports no perplexity today - its report carries `bpb_overall`, and a ppl cannot be recovered
+  // from bits per BYTE without the byte-per-token count - so the card's real source is the leg-end VALIDATION
+  // ppl. The sealed ppl still leads the list so a producer that ever serves one is shown without a client
+  // change, and the training reading is the honest last resort.
+  assert.deepEqual(t.PPL_TAGS, ['sealed/ppl', 'train/heldout_ppl'],
+    'the card\'s source list is the sealed read first, the plain validation tag second')
+
+  const sealedOnly = { series: [{ tag: 'sealed/ppl', points: [[12, 21.4]] }] }
+  assert.equal(t.pplReading(sealedOnly).tag, 'sealed/ppl')
+  assert.deepEqual(t.pplReading(sealedOnly).point, [12, 21.4])
+  assert.equal(t.seriesLabel('sealed/ppl'), 'sealed ppl')
+
+  const both = {
+    series: [
+      { tag: 'sealed/ppl', points: [[12, 21.4]] },
+      { tag: 'train/heldout_ppl', points: [[18, 97.8]] },
+    ],
+  }
+  assert.equal(t.pplReading(both).tag, 'sealed/ppl',
+    'the sealed ppl outranks the validation reading when both exist')
+
+  const validation = {
+    series: [
+      { tag: 'train/heldout_ppl', points: [[18, 97.8]] },
+      { tag: 'train/ppl', points: [[18, 51.1]] },
+    ],
+  }
+  assert.equal(t.pplReading(validation).tag, 'train/heldout_ppl',
+    'with no sealed ppl the validation reading is the card')
+  assert.equal(t.seriesLabel('train/heldout_ppl'), 'val ppl')
+
+  // **THE PER-CORPUS COPY IS THE SAME VALIDATION READING, AND IT IS FOUND BY SHAPE** so a new phase trains
+  // into the card without a client change. It sits behind `train/heldout_ppl` because that is the stable
+  // name when both are served; among several phases the newest reading wins.
+  const phaseOnly = {
+    series: [
+      { tag: 'phase/seed_mixed_topics/heldout_ppl', points: [[18, 97.8]] },
+      { tag: 'phase/arxiv/heldout_ppl', points: [[5, 90.2]] },
+      { tag: 'train/ppl', points: [[18, 51.1]] },
+    ],
+  }
+  assert.equal(t.pplReading(phaseOnly).tag, 'phase/seed_mixed_topics/heldout_ppl',
+    'the newest phase reading fills the card when no plain held-out ppl is served')
+  assert.equal(t.seriesLabel('phase/seed_mixed_topics/heldout_ppl'), 'val ppl')
+
+  // AND THE TRAINING PPL, ONLY WHEN NOTHING HELD OUT EXISTS - labelled so it cannot be mistaken for one.
+  const trainOnly = { series: [{ tag: 'train/ppl', points: [[18, 51.1]] }] }
+  assert.equal(t.pplReading(trainOnly).tag, 'train/ppl')
+  assert.equal(t.seriesLabel('train/ppl'), 'ppl')
+  assert.equal(t.pplReading({ series: [] }), null)
+})
+
 test('the leg tile reads the newest live leg, not the headline metric', () => {
   // **MEASURED 18 OCTOBER 2026: THE BOOKS PHASE PRINTS NO bpb, SO THE HEADLINE IS NULL AND THE
   // `leg` TILE RENDERED AN EM DASH OVER A RUN THAT HAD TRAINED TEN LEGS.** The tile's question is

@@ -101,6 +101,19 @@ training reading still fills the tile, and its title says honestly that no seale
 or held-out bpb is in it. The geode-side contract mirror (`HEADLINE_TAGS`) moved
 in the same change.
 
+### The ppl card (8 December 2026)
+
+A perplexity card sits beside the sealed bpb card: *"also show the sealed or val
+ppl as a card whichever is available"*. It resolves `sealed/ppl` → the leg-end
+validation ppl (`train/heldout_ppl`, or `phase/<corpus>/heldout_ppl` found by
+shape) → the per-leg training ppl, and its label names which one it read —
+`sealed ppl`, `val ppl`, `ppl`. **No producer serves `sealed/ppl` today**: the
+sealed read reports `bpb_overall` and the bands' and themes' bpb, and a perplexity
+cannot be recovered from bits per BYTE without the byte-per-token count, so the
+card shows the validation number and the sealed name leads the list as a slot
+waiting for its writer. The title gives the leg the reading was taken at, and a
+training-only snapshot says in words that no held-out ppl is in it.
+
 ---
 
 ## What you get
@@ -108,7 +121,7 @@ in the same change.
 | region | content |
 | --- | --- |
 | header | the run's name, the snapshot's age with a fresh/stale badge, a Refresh button |
-| KPI row | latest step, the **sealed bpb** (the saved checkpoint scored on the held-out partition — the metric the run is judged by), step wall time, throughput, memory peak, evaluation accuracy, the seed model's size |
+| KPI row | latest step, the **sealed bpb** (the saved checkpoint scored on the held-out partition — the metric the run is judged by), the **ppl** (the held-out validation perplexity; the sealed ppl is shown instead when a producer serves one), step wall time, throughput, memory peak, evaluation accuracy, the seed model's size |
 | chips | the eight metrics this tab leads with, and nothing else: `bpb`, `ppl`, `wall_seconds`, `units/s`, `gnorm`, `read layers`, `VRAM peak`, `vocab_size` |
 | chart | ONE series at a time on its own axis, with every break marker drawn on it, over a timeline you can select — plus the seed model's size as a second dashed line against the axis on the right, the chain a rollback threw away ghosted beside the live one on a shared origin, a floating current value for each line, and a legend whose names switch individual lines on and off |
 | register | under the chart: a switch per break category, then one status line per marker — its kind's shape and colour, its word, its leg and what changed — with the reason, the meaning and the evidence behind a per-row `why` disclosure |
@@ -659,8 +672,16 @@ Two tags that are **not** chips still get a name in the KPI row, because either
 can be the tile's source when the one above it is absent: **`sealed/bpb` reads
 `sealed bpb` and leads the tile** — it is a saved checkpoint scored on the matched
 held-out partition, which is the number the run is judged by — and
-`train/heldout_bpb` reads `held-out bpb` as its fallback. Every other series the
-panel draws is labelled by its own tag or by the role it plays in a family.
+`train/heldout_bpb` reads `held-out bpb` as its fallback. The **ppl card** beside
+it resolves the same way one instrument over: `sealed/ppl` first (no producer
+writes one today — the sealed report carries `bpb_overall`, and a perplexity
+cannot be recovered from bits per BYTE without the byte-per-token count — so the
+name is a slot waiting for its writer), then the leg-end validation perplexity
+(`train/heldout_ppl`, or the phase's own `phase/<corpus>/heldout_ppl`, found by
+shape so a new phase needs no client change), and the per-leg training ppl as the
+last resort. Every label says which one was read: `sealed ppl`, `val ppl` or
+`ppl`. Every other series the panel draws is labelled by its own tag or by the
+role it plays in a family.
 
 **A series taken on a cadence is drawn as its READINGS, not as a curve.** Some
 instruments do not run every step: a sealed evaluation of the saved checkpoint
