@@ -85,6 +85,22 @@ to — and the legend, the frame and the chart's accessible name all state how m
 lines are switched off. The snapshot contract is unchanged: this is entirely
 client behaviour, and a snapshot is never told about it.
 
+### The top card is the sealed bpb (8 December 2026)
+
+The KPI tile's question is "how good is the model", and the sealed read is the
+number that answers it — a saved checkpoint scored on the matched held-out
+partition, taken on a cadence. The tile was leading with `train/bpb`, the batch
+the leg has just trained on: it moves with exposure and with what that leg
+happened to read, so it is the last resort now, not the first. The resolution
+order is `sealed/bpb` → `train/heldout_bpb` (and its pre-11-October name) →
+`train/bpb`, and the tile says which source it read: the label is `sealed bpb` /
+`held-out bpb` / `bpb`, and the title names the instrument and, for a sealed
+reading, **the leg it was taken at** — a cadence reading with no leg beside it is
+how a stale number is mistaken for a live one. A snapshot carrying only the
+training reading still fills the tile, and its title says honestly that no sealed
+or held-out bpb is in it. The geode-side contract mirror (`HEADLINE_TAGS`) moved
+in the same change.
+
 ---
 
 ## What you get
@@ -92,7 +108,7 @@ client behaviour, and a snapshot is never told about it.
 | region | content |
 | --- | --- |
 | header | the run's name, the snapshot's age with a fresh/stale badge, a Refresh button |
-| KPI row | latest step, the held-out reading, step wall time, throughput, memory peak, evaluation accuracy, the seed model's size |
+| KPI row | latest step, the **sealed bpb** (the saved checkpoint scored on the held-out partition — the metric the run is judged by), step wall time, throughput, memory peak, evaluation accuracy, the seed model's size |
 | chips | the eight metrics this tab leads with, and nothing else: `bpb`, `ppl`, `wall_seconds`, `units/s`, `gnorm`, `read layers`, `VRAM peak`, `vocab_size` |
 | chart | ONE series at a time on its own axis, with every break marker drawn on it, over a timeline you can select — plus the seed model's size as a second dashed line against the axis on the right, the chain a rollback threw away ghosted beside the live one on a shared origin, a floating current value for each line, and a legend whose names switch individual lines on and off |
 | register | under the chart: a switch per break category, then one status line per marker — its kind's shape and colour, its word, its leg and what changed — with the reason, the meaning and the evidence behind a per-row `why` disclosure |
@@ -640,9 +656,11 @@ is a line rather than a chip; see
 | `train/vocab_size` | vocab_size | — |
 
 Two tags that are **not** chips still get a name in the KPI row, because either
-can be its held-out reading: `train/heldout_bpb` reads `held-out bpb` and
-`sealed/bpb` reads `sealed bpb`. Every other series the panel draws is labelled by
-its own tag or by the role it plays in a family.
+can be the tile's source when the one above it is absent: **`sealed/bpb` reads
+`sealed bpb` and leads the tile** — it is a saved checkpoint scored on the matched
+held-out partition, which is the number the run is judged by — and
+`train/heldout_bpb` reads `held-out bpb` as its fallback. Every other series the
+panel draws is labelled by its own tag or by the role it plays in a family.
 
 **A series taken on a cadence is drawn as its READINGS, not as a curve.** Some
 instruments do not run every step: a sealed evaluation of the saved checkpoint

@@ -720,37 +720,34 @@ test('a snapshot that carries only the checkpoint panel still offers the bpb chi
   assert.ok(path, 'and the chart must draw the panel line rather than an empty frame')
 })
 
-test('the headline reads the series its own chart draws, and resolves every spelling', () => {
-  // **THE TWO TESTS THIS REPLACES HAD ALREADY SHIPPED ONE DEFECT BETWEEN THEM.** They exercised only
-  // `train/bpb_sealed` and `train/bpb_legval` - the producer's names until 11 October 2026 - and passed
-  // while the live run's `headlineReading` returned null, because the producer had renamed both that day and
-  // now writes `train/bpb` and `train/heldout_bpb`. **The KPI row's first two tiles rendered an em dash
-  // beside four that filled normally.** Only a snapshot carrying the CURRENT names catches that, so this
-  // test carries them.
-  //
-  // AND IT NOW PINS THE ORDER OF THE TWO REGISTERS, which is the second correction: `INTERESTING` leads with
-  // `train/bpb`, so the headline must lead with it too. MEASURED before this: the headline read
-  // `train/heldout_bpb` while the default chart drew `train/bpb` - **two readings of one metric, one on the
-  // training batch and one held out, presented as the same fact.**
+test('the headline tile is the SEALED bpb when the snapshot carries one, and it resolves every spelling', () => {
+  // THE USER'S INSTRUCTION, 8 December 2026: *"in the top cards it should show the sealed bpb instead of
+  // training bpb. as that's the actually useful metric."* The tile's question is how good the model is, and
+  // the sealed read - a saved checkpoint scored on the matched held-out partition - answers it; the per-leg
+  // training bpb is the batch the leg has just trained on. So the resolution LEADS with `sealed/bpb`, and the
+  // two earlier corrections this list carries are still honoured underneath it: the current spellings beat
+  // the legacy ones, and a legacy snapshot on disk still fills the tile.
   const current = {
     series: [
       { tag: 'train/bpb', points: [[1, 2.645], [48, 2.09]] },
       { tag: 'train/heldout_bpb', points: [[1, 2.645], [48, 2.09]] },
       { tag: 'phase/wiki_en/heldout_bpb', points: [[1, 2.645], [48, 2.09]] },
+      { tag: 'sealed/bpb', points: [[12, 2.12], [36, 2.03]] },
     ],
   }
   const reading = t.headlineReading(current)
   assert.ok(reading, 'a current snapshot must resolve a headline, or the KPI row cannot fill')
-  assert.equal(reading.tag, 'train/bpb',
-    'the headline is the series the bpb chip draws, so the number and the chart cannot disagree')
-  assert.deepEqual(reading.point, [48, 2.09])
+  assert.equal(reading.tag, 'sealed/bpb',
+    'the top card is the sealed read, not the per-leg training reading')
+  assert.deepEqual(reading.point, [36, 2.03],
+    'and it is the newest SEALED reading, which is on its own cadence and need not be the newest leg')
 
-  // THE HELD-OUT READING IS STILL READABLE WHEN IT IS ALL THERE IS, which is the half of the old behaviour
-  // that mattered: a snapshot that serves only the leg-end reading must still fill the header.
+  // WITHOUT A SEALED READ THE TILE FALLS BACK TO THE HELD-OUT REGISTER, and its label says which it is.
   const heldOnly = { series: [{ tag: 'train/heldout_bpb', points: [[48, 2.09]] }] }
   assert.equal(t.headlineReading(heldOnly).tag, 'train/heldout_bpb')
+  assert.equal(t.seriesLabel('train/heldout_bpb'), 'held-out bpb')
 
-  // AND AN OLD SNAPSHOT ON DISK STILL RESOLVES. A reader must not lose a number because a producer moved a
+  // AN OLD SNAPSHOT ON DISK STILL RESOLVES. A reader must not lose a number because a producer moved a
   // name; the legacy pair is still in `HEADLINE_TAGS` even though neither is a chip any more.
   const legacy = {
     series: [
@@ -762,28 +759,45 @@ test('the headline reads the series its own chart draws, and resolves every spel
     'the legacy held-out reading is the best source a legacy snapshot has')
   assert.deepEqual(t.headlineReading(legacy).point, [731, 2.409])
   assert.equal(t.headlineReading({ series: [] }), null)
-  assert.equal(t.seriesLabel(null), 'held-out bpb', 'the header still needs a name when there is no reading')
+  assert.equal(t.seriesLabel(null), 'sealed bpb',
+    'a snapshot with no reading at all names the instrument the tile is for')
 })
 
-test('the headline falls back to the sealed bpb when the corpus has no per-leg reading', () => {
-  // **THE KPI TILE'S HALF OF THE SAME 18 OCTOBER 2026 REPORT.** The books run had a sealed bpb of
-  // 2.2159 on disk and `train/bpb` was absent, so `headlineReading` returned null and the held-out
-  // tile read an em dash while a real number existed. The sealed read is a held-out reading, which
-  // is exactly what that tile names, and it is last in `HEADLINE_TAGS` so a per-leg reading still wins.
+test('the sealed read leads, and the training reading is only the last resort', () => {
+  // **THE TWO INSTRUMENTS ARE NOT INTERCHANGEABLE, AND THE ORDER SAYS SO.** A snapshot carrying the sealed
+  // read and the per-leg training reading must headline the sealed one: the training bpb moves with exposure
+  // and with what that leg happened to read, which is exactly why the user asked for the sealed metric in the
+  // top card. The held-out register answers the same question and outranks the training reading too; the
+  // training reading fills the tile only when nothing held out is served.
   const sealed = { series: [{ tag: 'sealed/bpb', points: [[17, 2.215936]] }] }
-  const reading = t.headlineReading(sealed)
-  assert.equal(reading.tag, 'sealed/bpb')
-  assert.deepEqual(reading.point, [17, 2.215936])
+  const sealedReading = t.headlineReading(sealed)
+  assert.equal(sealedReading.tag, 'sealed/bpb')
+  assert.deepEqual(sealedReading.point, [17, 2.215936])
   assert.equal(t.seriesLabel('sealed/bpb'), 'sealed bpb')
 
-  const both = {
+  const everything = {
     series: [
       { tag: 'train/bpb', points: [[18, 2.0]] },
+      { tag: 'train/heldout_bpb', points: [[18, 2.3]] },
       { tag: 'sealed/bpb', points: [[17, 2.215936]] },
     ],
   }
-  assert.equal(t.headlineReading(both).tag, 'train/bpb',
-    'a per-leg training reading outranks the sealed read when both exist')
+  assert.equal(t.headlineReading(everything).tag, 'sealed/bpb',
+    'the sealed read outranks both the held-out and the training readings when all three exist')
+
+  const heldAndTrain = {
+    series: [
+      { tag: 'train/bpb', points: [[18, 2.0]] },
+      { tag: 'train/heldout_bpb', points: [[18, 2.3]] },
+    ],
+  }
+  assert.equal(t.headlineReading(heldAndTrain).tag, 'train/heldout_bpb',
+    'with no sealed read the held-out register is the honest answer')
+
+  const trainOnly = { series: [{ tag: 'train/bpb', points: [[18, 2.0]] }] }
+  assert.equal(t.headlineReading(trainOnly).tag, 'train/bpb',
+    'the per-leg training reading fills the tile only when nothing held out is served')
+  assert.equal(t.seriesLabel('train/bpb'), 'bpb')
 })
 
 test('the leg tile reads the newest live leg, not the headline metric', () => {

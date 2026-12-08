@@ -904,49 +904,33 @@ button.${CLASS.legendItem}:focus-visible {
     ]
 
     /**
-     * The held-out reading, best source first.
+     * **THE KPI TILE'S READING, BEST SOURCE FIRST - AND THE SEALED READ LEADS.**
      *
-     * The tab's headline number, and the one the KPI header and the default chart
-     * both read. Named once here so the two cannot disagree about which series the
-     * reading comes from.
+     * The user's instruction, 8 December 2026: *"in the top cards it should show the sealed bpb instead of
+     * training bpb. as that's the actually useful metric."* The tile's question is "how good is the model",
+     * and the SEALED read answers it: the saved checkpoint scored on the matched held-out partition, taken on
+     * a cadence. **The per-leg training bpb is the batch the model has just trained on** - it moves with
+     * exposure and with what that leg happened to read - so it is the LAST resort here, not the first. The
+     * order is:
      *
-     * THE PRODUCER RENAMED BOTH LEGACY NAMES, and the KPI row is where it showed.
-     * Until 11 October 2026 this producer emitted `train/bpb_sealed` for the curve
-     * JSONL's own bpb and `train/bpb_legval` for the leg-end reading. On that date
-     * it renamed them to `train/bpb` and `train/heldout_bpb`, because "sealed" was
-     * the wrong word - the SEALED read is a different instrument with its own
-     * stores, and a reader who saw `bpb_sealed` had no way to know it was the
-     * leg's own in-loop validation reading. This list was not moved with them.
+     *   `sealed/bpb`         the sealed instrument: a saved checkpoint scored on the held-out partition
+     *   `train/heldout_bpb`  the leg-end held-out reading, when no sealed read exists yet
+     *   `train/bpb_legval`   that same reading under its pre-11-October name (an old snapshot on disk)
+     *   `train/bpb`          the per-leg TRAINING reading: only when nothing held out exists
+     *   `train/bpb_sealed`   the curve JSONL's own copy, the pre-11-October name for the same thing
      *
-     * THE SYMPTOM IS A DASH AND THE CAUSE IS NOT THE DATA. `resolveHeadline` finds
-     * no member of this list, the headline is null, and the KPI row's first two
-     * tiles - leg and held-out bpb - render `—` while wall, throughput, VRAM and
-     * the model's size render normally, because those four are read BY NAME and
-     * survived the rename. Measured on the live snapshot, 13 October 2026:
-     * `train/heldout_bpb` carried 48 points ending at 2.09 and the headline tile
-     * read `—`.
-     *
-     * Both the CURRENT names and the LEGACY ones are listed: an old snapshot on
-     * disk still carries the old tags, and a reader must not lose a chart because
-     * a producer moved a name. Order is preference, not history - `heldout_bpb`
-     * goes furthest, the curve stops at the phase boundary, and the legacy pair
-     * sits last so a snapshot carrying both resolves to the current spelling.
+     * **THE RESOLUTION IS STILL THE FIRST TAG WITH A READING**, so a snapshot serving several draws one
+     * number, and the tile names its source: the label says `sealed bpb` or `held-out bpb` or `bpb`, and the
+     * title says which instrument it is. Every name here is one a producer actually wrote in one era, because
+     * a renamed tag that misses this list is a tile reading an em dash over a real number - the 13 and 18
+     * October 2026 incidents that put the current and legacy spellings here in the first place.
      */
     const HEADLINE_TAGS = [
-      // **`train/bpb` LEADS BECAUSE IT IS THE CHIP THAT LEADS.** MEASURED 16 October 2026: this list led with
-      // `train/heldout_bpb` while `INTERESTING` leads with `train/bpb`, so the tab's headline number came
-      // from one series and its default chart drew another - two readings of the same metric, one of them
-      // the training batch and one of them held out, presented as though they were the same fact. **The
-      // held-out reading is a LINE on that chart now, so the headline names the chart's own series.**
-      'train/bpb',               // the training reading, and the series the bpb chip draws
+      'sealed/bpb',              // the sealed read: the number the tile is FOR
       'train/heldout_bpb',       // the leg-end held-out reading
       'train/bpb_legval',        // the same series, name used before 11 October 2026
+      'train/bpb',               // the per-leg TRAINING reading, the last resort
       'train/bpb_sealed',        // the curve JSONL's own copy, name used before 11 October 2026
-      // **AND THE SEALED READ, WHICH IS THE ONLY bpb A bpb-LESS CORPUS PRODUCES.** MEASURED 18
-      // October 2026: the `books` phase writes `sealed/bpb` (a real leg-17 reading, 2.2159) and no
-      // `train/bpb`; without this entry the KPI's held-out tile read `—` while a sealed bpb was on
-      // disk. It is last so a snapshot carrying both still headlines the per-leg training reading.
-      'sealed/bpb',
     ]
 
     /**
@@ -1808,11 +1792,14 @@ button.${CLASS.legendItem}:focus-visible {
     }
 
     /**
-     * The held-out reading, from the best source the payload carries.
+     * The headline reading: the SEALED bpb when the payload carries one, then the held-out registers, then
+     * the per-leg training reading - see `HEADLINE_TAGS` for the order and the reason (the user's
+     * instruction of 8 December 2026).
      *
-     * The leg-end reading first, and the curve's rounded copy only when that is
-     * all there is, so the header and the default chart cannot disagree about
-     * which series the number came from.
+     * It returns the newest point AND the tag it came from, so the tile can name its source: a number is the
+     * sealed read of a saved checkpoint or the batch a leg has just trained on, and a tile showing one under
+     * the other's name would be the 11 October 2026 defect (a `sealed` name that meant the leg's held-out
+     * reading) one layer down.
      * @param payload - the snapshot body.
      * @returns the newest point and the tag it came from, or null for neither.
      */
@@ -1850,7 +1837,11 @@ button.${CLASS.legendItem}:focus-visible {
 
     /** The chip label for one tag, falling back to the tag, or to the reading's own name. */
     function seriesLabel(tag) {
-      if (tag === null || tag === undefined) return 'held-out bpb'
+      // **A SNAPSHOT WITH NO READING AT ALL IS LABELLED WITH THE INSTRUMENT THE TILE IS FOR.** The headline
+      // leads with the sealed read now (8 December 2026), so a `—` beside "sealed bpb" says what is missing
+      // rather than naming the held-out register the tab used to lead with; the title says what was looked
+      // for. The reading's own labels stay dynamic, so a snapshot that falls back says so on its own label.
+      if (tag === null || tag === undefined) return 'sealed bpb'
       // **THE HEADLINE CAN NAME A SERIES NO CHIP NAMES.** `sealed/bpb` is a family member, not one of
       // the eight chips, and `train/heldout_bpb` is the leg-end register of the bpb chip. Both can be
       // the headline reading, so both get a human label rather than falling through to the raw tag.
@@ -5568,13 +5559,22 @@ button.${CLASS.legendItem}:focus-visible {
           label: seriesLabel(headlineTag),
           value: latestReading === null ? '—' : formatValue(latestReading[1], 4),
           title: headlineTag === null
-            ? 'no held-out reading in this snapshot'
+            ? 'no sealed, held-out or training bpb in this snapshot'
             : (headlineTag === 'sealed/bpb'
-              // The sealed read is the saved checkpoint scored over the held-out partition - a real
-              // held-out reading, but the controller can mark one HELD non-authoritative (the books
-              // run's leg-17 read is), so this does not claim it is steering the menu.
+              // **THE NUMBER THE TILE IS FOR** (8 December 2026): the saved checkpoint scored over the
+              // held-out partition. It is read on a cadence rather than every leg, so the title says WHICH
+              // leg this reading is from - a number with no leg beside it is how a cadence reading is
+              // mistaken for a stopped one. The controller can also mark one read HELD non-authoritative
+              // (the books run's leg 17), so this does not claim it steers the menu.
               ? 'sealed/bpb, the sealed read of the saved checkpoint over the held-out partition'
-              : `${headlineTag}, the held-out reading the run is steered by`),
+                + `, last read at leg ${Math.round(latestReading[0])}`
+              : (headlineTag === 'train/bpb' || headlineTag === 'train/bpb_sealed'
+                // **AND THE FALLBACK NAMES ITSELF HONESTLY.** This is the batch the leg trained on, not a
+                // held-out reading, so the title says so: a reader must be able to tell the sealed metric
+                // from the training reading when the snapshot carries only the latter.
+                ? `${headlineTag}, the per-leg training reading `
+                  + '(this snapshot carries no sealed or held-out bpb)'
+                : `${headlineTag}, the held-out reading`)),
         }),
         React.createElement(Kpi, {
           label: 'leg wall',
