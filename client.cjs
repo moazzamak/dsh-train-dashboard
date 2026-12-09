@@ -934,7 +934,7 @@ button.${CLASS.legendItem}:focus-visible {
     ]
 
     /**
-     * **THE PPL CARD'S SOURCES, BEST FIRST - AND THE MATCHED-BYTE PANEL LEADS.**
+     * **THE PPL CARD'S SOURCES, BEST FIRST - AND THE MATCHED-BYTE PANEL'S HELD-OUT READING LEADS.**
      *
      * The user's question, 9 December 2026: *"I see two different val ppl lines. one is 88 and the other one
      * seems to be around 20-ish. which one is the main one that can be compared to other SOTA models
@@ -950,14 +950,19 @@ button.${CLASS.legendItem}:focus-visible {
      *                                comparable across checkpoints and arcs - and to a baseline scored on the
      *                                same windows. It leads the card.
      *
+     * **THE PANEL'S LINES ARE NOT CHARTED** (the user, later the same day: *"checkpoint bpb and ppl are
+     * redundant. take them out of the graph"*). Its `train_bpb`/`heldout_bpb`/`train_ppl` duplicated the
+     * per-leg readings as extra lines on the two charts without adding a reading, so `familyMembers` no
+     * longer gathers them and the panel is not a legend entry; the card still reads the panel's held-out
+     * ppl from the payload, because that is the FIXED-set number it was asked to show.
+     *
      * **PERPLEXITY IS STILL NOT THE CROSS-MODEL CURRENCY, AND THE CARD'S TITLE SAYS SO.** Both ppls are
      * `exp(nats per predicted concept unit)`, and how many bytes a unit stands for is the MODEL'S OWN
      * tokenization - so neither is directly comparable to a published token perplexity. `GOLDEN_SPEC.md`
      * §6.0 states the same fact about the headline number: the metric normalises by the BYTES the units stand
-     * for, and "that is why it is comparable across tokenizations". The byte-normalised figure is bpb: the
-     * sealed bpb card is this project's instrument, and the panel's `checkpoint_bpb/heldout_bpb` is its
-     * matched-byte companion. A reader must not mistake a per-unit ppl for a leaderboard entry, so the tile's
-     * title carries the caveat rather than leaving it to a doc.
+     * for, and "that is why it is comparable across tokenizations". The byte-normalised figure is bpb, which
+     * the sealed bpb card shows. A reader must not mistake a per-unit ppl for a leaderboard entry, so the
+     * tile's title carries the caveat rather than leaving it to a doc.
      *
      * The sealed ppl leads when a producer serves one - the sealed read reports no perplexity today (its
      * report carries `bpb_overall`, and a ppl cannot be recovered from bits per BYTE without the
@@ -1001,29 +1006,6 @@ button.${CLASS.legendItem}:focus-visible {
 
     /** The prefix every seed-size tag shares, kept out of the chip list. */
     const OVERLAY_TAG_PREFIX = 'train/seed_'
-
-    /**
-     * **THE MATCHED-BYTE CHECKPOINT PANEL: THE SAME METRIC FROM A SECOND INSTRUMENT, AND NOT A CHIP.**
-     *
-     * The producer scores a saved checkpoint's BPB/PPL on a byte-matched mini-panel and publishes the result
-     * as `checkpoint_bpb/<surface>_<metric>` - `train_bpb`, `heldout_bpb`, `train_ppl`, `heldout_ppl`. Those
-     * are the SAME quantities the `bpb` and `ppl` chips chart, measured a different way, so they reach the
-     * reader as extra LINES on those two charts (see `familyMembers`) and never as chips of their own: the
-     * standing instruction is eight chips and "everything else needs to be removed" (16 October 2026), and a
-     * family is the mechanism the user asked for in place of a chip.
-     *
-     * **THE PREFIX IS THE PRODUCER'S SPELLING, and it is kept verbatim rather than normalised here.** It
-     * names the panel after its bpb series, so the ppl readings wear a `checkpoint_bpb/` prefix too; reading
-     * the tag through this constant means a future rename is one edit on this side instead of a silent
-     * disappearance of two lines. **`surface` names which side the panel scored** - the training partition
-     * or the held-out one - so one loop serves both chips and both surfaces.
-     */
-    const CHECKPOINT_TAG_PREFIX = 'checkpoint_bpb/'
-    //: The two roles the panel's lines wear. Named constants because `lineDress`, `familyInk`, the legend
-    //: label and the draw order all key on the role, and three places spelling one string is how a line
-    //: loses its ink (the fault recorded in `familyInk`).
-    const CHECKPOINT_ROLE = 'checkpoint'
-    const CHECKPOINT_HELDOUT_ROLE = 'checkpoint-heldout'
 
     /**
      * The two y scales a series can be drawn on, named once.
@@ -1280,27 +1262,6 @@ button.${CLASS.legendItem}:focus-visible {
       if (sealedItem !== undefined && sealedItem.points.length > 0) {
         members.push({ tag: sealed, role: 'sealed', series: sealedItem })
       }
-      // **AND THE MATCHED-BYTE CHECKPOINT PANEL: THE SAME QUANTITY, A SECOND INSTRUMENT.**
-      //
-      // The producer scores a saved checkpoint on a byte-matched mini-panel once per merged revision and
-      // serves it as `checkpoint_bpb/train_<stem>` and `checkpoint_bpb/heldout_<stem>`. **It publishes those
-      // as SEPARATE series rather than overwriting `train/<stem>` on purpose** - the founder directive of
-      // 8 December 2026 keeps the per-leg lines on their own calibrated scale - so the tab must draw them as
-      // their own lines; leaving them unread is the state this branch exists to end. They belong on this
-      // chart for the family's own admission rule: the quantity is the same one (bits per byte, or
-      // perplexity) measured differently, and the metric is still the suffix, so a `ppl` panel line can
-      // never join the `bpb` chart.
-      //
-      // **THE TWO SURFACES ARE THE TWO REGISTERS THE PANEL SCORES**, which is why this is a loop and not
-      // one line: `train_` is the panel's training-partition reading and `heldout_` its held-out surface,
-      // and each wears the role whose ink and weight it shares with the per-leg lines.
-      for (const [surface, role] of [['train', CHECKPOINT_ROLE], ['heldout', CHECKPOINT_HELDOUT_ROLE]]) {
-        const tag = `${CHECKPOINT_TAG_PREFIX}${surface}_${stem}`
-        const item = index.get(tag)
-        if (item !== undefined && item.points.length > 0) {
-          members.push({ tag, role, series: item })
-        }
-      }
       // AND ONE LINE PER CORPUS, colour-coded by corpus.
       //
       // **BOTH NAMES A CORPUS LINE CAN WEAR ARE ACCEPTED, because the producer's own naming is not
@@ -1465,24 +1426,6 @@ button.${CLASS.legendItem}:focus-visible {
       // muted line is grey and dashed, and none of these are.
       if (role === 'heldout') return { ink: HELDOUT_INK, opacity: 0.55, dash: null }
       if (role === 'sealed') return { ink: SEALED_INK, opacity: 0.55, dash: null }
-      // **THE MATCHED-BYTE CHECKPOINT PANEL IS A LIVE-ARC READING, SO IT IS SOLID.**
-      //
-      // The user's rule is the one the dash carries - *"all values in series from the live arc ... to be
-      // solid lines instead of dashed ones"* - and this panel measures THIS arc's own merged checkpoints, so
-      // a dash here would call it history in the chart's own vocabulary and contradict the legend that sits
-      // under it. **What separates these lines from the per-leg reading they pair with is the metric's ink at
-      // a lighter weight**, and that only: the panel's two registers are the same quantity on two surfaces,
-      // so they take the train and held-out inks respectively (the same coding every other line on the chart
-      // uses) and ride between the per-leg line and the fan in weight. The legend names them `checkpoint` and
-      // `checkpoint held-out`, which is where the instrument's name belongs.
-      //
-      // **AND THE WEIGHTS ARE CHOSEN AGAINST THE CHART'S EXISTING LADDER, NOT BY EYE.** train 1.0 and
-      // heldout/sealed 0.55 are taken, the fan is 0.35, and a checkpoint line has to sit clear of both sides:
-      // 0.70 is visibly lighter than the per-leg reading it duplicates without approaching the muted grey a
-      // reader has learned to read as "another arc", and 0.45 does the same for the held-out register
-      // against the 0.55 line beside it.
-      if (role === CHECKPOINT_ROLE) return { ink: PRIMARY_INK, opacity: 0.70, dash: null }
-      if (role === CHECKPOINT_HELDOUT_ROLE) return { ink: HELDOUT_INK, opacity: 0.45, dash: null }
       // **A CORPUS LINE IS DOTTED, AND THAT IS AN ACCESSIBILITY DECISION RATHER THAN A STYLE ONE.**
       //
       // MEASURED, 16 October 2026: with five corpus inks plus the three registers, every pair that shares a
@@ -1541,13 +1484,6 @@ button.${CLASS.legendItem}:focus-visible {
       if (member === null || member === undefined) return null
       if (member.role === 'heldout') return HELDOUT_INK
       if (member.role === 'sealed') return SEALED_INK
-      // **THE CHECKPOINT PANEL DRAWS IN ITS METRIC'S OWN INK, AND THIS BRANCH IS NOT OPTIONAL.** The
-      // chart's family loop sets `stroke: familyInk(...)`, and a role this function does not know returns
-      // `null` - an SVG path with no stroke, which is the invisible-line defect the history branch below
-      // was added for. The legend reads `lineDress` directly, so without these two lines the panel would
-      // be named in the legend and drawn as nothing.
-      if (member.role === CHECKPOINT_ROLE) return PRIMARY_INK
-      if (member.role === CHECKPOINT_HELDOUT_ROLE) return HELDOUT_INK
       // **A LINE FROM ANOTHER ARC IS GREY, AND THIS BRANCH WAS MISSING FOR AN HOUR.** MEASURED: the four
       // history paths rendered with NO STROKE AT ALL - `stroke: null` - because this function knew only the
       // corpus role and returned `null` for anything else, and an SVG path with no stroke colour is the
@@ -1629,14 +1565,8 @@ button.${CLASS.legendItem}:focus-visible {
           // **A FAN LINE IS NAMED FOR ITS ARC**, because the arc is the whole difference between it and the
           // live curve - `c5` and `c3` are the useful words, and `history` is not. A corpus line is named for
           // its corpus for the same reason: the name is whatever the line's colour and dress are keyed on.
-          // **A CHECKPOINT LINE IS NAMED FOR ITS INSTRUMENT AND ITS SURFACE, not by its role string.** The
-          // role is the hyphenated `checkpoint-heldout` so the two lines can never be confused in code; the
-          // reader gets the two words the producer's own source note uses, because the legend is where the
-          // second instrument has to introduce itself - the ink alone would make it look like a dimmer copy
-          // of the per-leg line it sits beside.
           label: member.role === 'corpus' ? member.corpus
-            : (member.role === 'history' ? member.arc
-              : (member.role === CHECKPOINT_HELDOUT_ROLE ? 'checkpoint held-out' : member.role)),
+            : (member.role === 'history' ? member.arc : member.role),
           ink: dress.ink === null ? familyInk(member, index) : dress.ink,
           opacity: dress.opacity,
           // **THE SWATCH WEARS THE LINE'S OWN DRESS - ink, weight and dash - WHICH IS BOTH HALVES OF THE
@@ -6049,11 +5979,6 @@ button.${CLASS.legendItem}:focus-visible {
       UNKNOWN_KIND,
       OVERLAY_TAGS,
       OVERLAY_TAG_PREFIX,
-      // THE MATCHED-BYTE CHECKPOINT PANEL'S NAMESPACE AND ITS TWO ROLES, so a test pins the family
-      // membership and the dress without spelling either string itself.
-      CHECKPOINT_TAG_PREFIX,
-      CHECKPOINT_ROLE,
-      CHECKPOINT_HELDOUT_ROLE,
       OVERLAY_GUTTER,
       OVERLAY_TAG_PREFIX,
       LOG_SCALE,

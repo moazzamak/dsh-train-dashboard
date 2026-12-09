@@ -52,26 +52,23 @@ served, and still drawn as far as it can be.
   read `—` beside four that filled normally. Both spellings are recognised now,
   current first, so an old snapshot on disk still charts.
 
-### The matched-byte checkpoint panel (8 December 2026)
+### The matched-byte checkpoint panel: served, not charted (8–9 December 2026)
 
-The `bpb` and `ppl` charts now carry a **second instrument** as extra lines. A
-producer that scores a saved checkpoint on a byte-matched mini-panel publishes
-the result as `checkpoint_bpb/train_bpb`, `checkpoint_bpb/heldout_bpb`,
+A producer that scores a saved checkpoint on a byte-matched mini-panel publishes
+`checkpoint_bpb/train_bpb`, `checkpoint_bpb/heldout_bpb`,
 `checkpoint_bpb/train_ppl` and `checkpoint_bpb/heldout_ppl` — the same two
-quantities the per-leg lines carry, measured a different way. That is the
-family's own admission rule, so they are **lines on the two charts, never a
-ninth chip**: the chips remain the eight the reader named.
+quantities the per-leg lines carry, measured a different way. For one day they
+were drawn as **extra lines** on the `bpb` and `ppl` charts. **They are not drawn
+any more:** the user, 9 December 2026: *"checkpoint bpb and ppl are redundant. take
+them out of the graph."* The per-leg `train/bpb` and `train/heldout_bpb` lines
+already carry those quantities, so the panel's lines added ink without adding a
+reading.
 
-- they are **solid**, like every other reading from the arc being trained — the
-  panel measures that arc's own merged checkpoints;
-- they wear their metric's ink at a lighter weight than the per-leg line they
-  pair with (0.70 against the training reading, 0.45 against the held-out one),
-  and the legend names them `checkpoint` and `checkpoint held-out` so the
-  instrument is never left to the colour alone;
-- a snapshot that carries no panel draws no such line and names none, so a run
-  that has taken no checkpoint measurement looks exactly as it did before;
-- the snapshot contract is unchanged (still version **1**): the tags are
-  ordinary series, and a producer that never writes them is unaffected.
+The panel's **held-out ppl still feeds the ppl card** — it is the fixed,
+registered, byte-matched evaluation set the card was asked to show — so the
+producer keeps serving all four series; the card READS one, it does not draw it.
+The snapshot contract is unchanged (still version **1**): the tags are ordinary
+series, no chart gathers them into a family, and the legend never names them.
 
 ### Hiding a line from its legend name (8 December 2026)
 
@@ -167,10 +164,11 @@ entry from the list while that loop lived only moved its chip, it did not remove
 it. What is not lost is that every one of those eight charts as a FAMILY - the
 metric's own training reading with its leg-end held-out reading, its sealed read
 and each corpus's own held-out reading drawn as lines on the same graph, and
-other arcs' curves muted behind it. **The `bpb` and `ppl` charts carry one more
-line pair: the matched-byte checkpoint panel**, a second instrument measuring the
-same quantity on a saved checkpoint rather than on the training batch — see
-[The matched-byte checkpoint panel](#the-matched-byte-checkpoint-panel-8-december-2026).
+other arcs' curves muted behind it. **The matched-byte checkpoint panel is not
+charted** — its lines duplicated the per-leg bpb and ppl readings, and the user
+removed them on 9 December 2026; its held-out ppl still feeds the ppl card, which
+reads a series rather than drawing one. See
+[The matched-byte checkpoint panel](#the-matched-byte-checkpoint-panel-served-not-charted-89-december-2026).
 
 **One curve, not two.** `train/bpb_sealed` and `train/bpb_legval` are the same
 chart. Measured on this run's snapshot: the curve carried 688 readings over legs
@@ -668,11 +666,13 @@ served and not charted, so **nothing outside this table becomes a chip.**
 
 **The one namespace with a rule of its own is `checkpoint_bpb/`.** Those four
 tags are the matched-byte checkpoint panel — `train_bpb`, `heldout_bpb`,
-`train_ppl`, `heldout_ppl` — and each is drawn as a line on the `bpb` or `ppl`
-chart, under its own role and at its own weight. It is the same quantity as the
-per-leg reading it sits beside and a different measurement of it, which is why it
-is a line rather than a chip; see
-[The matched-byte checkpoint panel](#the-matched-byte-checkpoint-panel-8-december-2026).
+`train_ppl`, `heldout_ppl` — and **none of them is drawn**: the per-leg `bpb` and
+`ppl` lines already carry the same quantities, so the panel's lines were redundant
+and the user took them out of the graph on 9 December 2026. The producer keeps
+serving them, and the **ppl card reads `checkpoint_bpb/heldout_ppl`** because that
+is the fixed, byte-matched evaluation set it was asked to show — a read, not a
+line. See
+[The matched-byte checkpoint panel](#the-matched-byte-checkpoint-panel-served-not-charted-89-december-2026).
 
 | tag | label | unit |
 | --- | --- | --- |
@@ -1104,18 +1104,18 @@ Each of these is a mistake some plugin in this harness has already paid for once
   leaves the reader to work out which one is which. The legacy spellings
   `train/bpb_sealed` and `train/bpb_legval` are neither chips nor family members
   any more; they survive only in the headline's resolution list.
-- **A SECOND INSTRUMENT IS A LINE, AND ITS NAME IS THE INSTRUMENT.** The
+- **A SECOND INSTRUMENT'S LINES CAN BE REDUNDANT, AND A CARD IS NOT A LINE.** The
   matched-byte checkpoint panel measures the same bpb and ppl quantities on a
-  saved checkpoint instead of the training batch, so plotting it over the per-leg
-  line would let one reading pass for the other — but giving it a chip of its own
-  would make the reader choose between two views of one metric, and the header is
-  the eight metrics they named. It is a line pair on the two charts it is a
-  second reading of, solid like every live-arc reading, separated from the
-  per-leg line by weight and named in the legend `checkpoint` /
-  `checkpoint held-out`. **A dash was rejected on the user's own rule** — solid
-  means the live arc, and this is the live arc's checkpoint — and a new colour was
-  rejected because the palette's ceiling is measured: five corpus inks plus three
-  registers is more than hue can carry, which is why weight is the channel here.
+  saved checkpoint instead of the training batch; drawing it beside the per-leg
+  lines (8 December 2026) added ink without adding a reading, and the user removed
+  it the next day: *"checkpoint bpb and ppl are redundant. take them out of the
+  graph."* **The number the panel exists for is still shown, on the ppl card** —
+  its held-out ppl is the fixed, registered, byte-matched evaluation set — so the
+  producer keeps serving the series and the client reads one without charting any.
+  A chip was never right for it either: the header is the eight metrics the user
+  named. The lesson is the distinction: a card answers "what is the number"; a
+  line answers "what did it do over the run". The panel's number was the first,
+  and the per-leg lines already answered the second.
 - **A size charted by the file's byte count would be flat over a growing model.**
   The read is a fixed allocation rectangle, so every leg writes the same 375 MB
   while the model inside it grows. The seed's size is counted in PARAMETERS from

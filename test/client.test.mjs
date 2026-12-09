@@ -571,153 +571,66 @@ test('the legacy bpb tags reach the chart through the FAMILY, never as chips', (
 })
 
 // ---------------------------------------------------------------------------
-// The matched-byte checkpoint panel: a SECOND INSTRUMENT for two metrics.
+// The matched-byte checkpoint panel is NOT charted (9 December 2026).
+//
+// The user: *"checkpoint bpb and ppl are redundant. take them out of the graph."* The panel's lines
+// duplicated the per-leg readings as extra lines on the two charts without adding a reading. Its
+// held-out ppl still feeds the ppl CARD (pinned in the card test below), because that is the
+// fixed-set number the user asked for there - the card READS a series, it does not draw one.
 // ---------------------------------------------------------------------------
 
-test('the matched-byte checkpoint panel is a PAIR OF LINES on the bpb and ppl charts, never a chip', () => {
-  // **THE SECOND INSTRUMENT, AND WHY IT IS NOT A NINTH CHIP.** The producer scores a saved checkpoint on a
-  // byte-matched mini-panel once per merged revision and publishes the result as
-  // `checkpoint_bpb/<surface>_<metric>`. Those are the same quantities the per-leg lines carry - bits per
-  // byte and perplexity - measured a different way, which is exactly the family's own admission rule (the
-  // metric is the suffix). **The user's standing instruction is eight chips and "everything else needs to be
-  // removed"** (16 October 2026), so the panel reaches the reader as extra lines on the two charts it is a
-  // second reading of, and `availableSeries` still offers nothing but the eight.
-  const chips = [
-    { tag: 'train/bpb', points: [[1, 2.9], [2, 2.7]] },
-    { tag: 'train/ppl', points: [[1, 20], [2, 19]] },
-    { tag: 'train/wall_seconds', points: [[1, 460]] },
-    { tag: 'train/units_per_second', points: [[1, 90000]] },
-    { tag: 'train/gnorm', points: [[1, 0.4]] },
-    { tag: 'train/read_layers', points: [[1, 1]] },
-    { tag: 'memory/vram_peak_gib', points: [[1, 8.7]] },
-    { tag: 'train/vocab_size', points: [[1, 32000]] },
-  ]
+test('the checkpoint panel is NOT charted, even when the snapshot serves it', () => {
   const payload = {
     series: [
-      ...chips,
+      { tag: 'train/bpb', points: [[1, 2.9], [2, 2.7]] },
       { tag: 'train/heldout_bpb', points: [[1, 2.6], [2, 2.5]] },
+      { tag: 'sealed/bpb', points: [[1, 2.44], [12, 2.30]] },
       { tag: 'checkpoint_bpb/train_bpb', points: [[1, 2.93], [5, 2.82]] },
       { tag: 'checkpoint_bpb/heldout_bpb', points: [[1, 3.03], [5, 3.06]] },
       { tag: 'checkpoint_bpb/train_ppl', points: [[1, 31], [5, 30]] },
       { tag: 'checkpoint_bpb/heldout_ppl', points: [[1, 34], [5, 35]] },
+      { tag: 'train/ppl', points: [[1, 25], [5, 24]] },
+      { tag: 'train/heldout_ppl', points: [[1, 90], [5, 88]] },
     ],
   }
   const index = t.seriesIndex(payload)
+  const bpbFamily = t.familyMembers('train/bpb', index)
+  const pplFamily = t.familyMembers('train/ppl', index)
+  assert.ok(!bpbFamily.some((m) => m.tag.startsWith('checkpoint_bpb/')),
+    `the bpb chart must draw no panel line: ${bpbFamily.map((m) => m.tag)}`)
+  assert.ok(!pplFamily.some((m) => m.tag.startsWith('checkpoint_bpb/')),
+    `the ppl chart must draw no panel line: ${pplFamily.map((m) => m.tag)}`)
 
-  const bpb = t.familyMembers('train/bpb', index)
-  assert.deepEqual(bpb.map((m) => m.tag),
-    ['train/bpb', 'train/heldout_bpb', 'checkpoint_bpb/train_bpb', 'checkpoint_bpb/heldout_bpb'],
-    'the panel joins the bpb chart as its two surfaces, beside the per-leg registers')
-  assert.deepEqual(bpb.map((m) => m.role),
-    ['train', 'heldout', t.CHECKPOINT_ROLE, t.CHECKPOINT_HELDOUT_ROLE],
-    'each line says which line it is, so the chart can dress it and the legend can name it')
-
-  const ppl = t.familyMembers('train/ppl', index).map((m) => m.tag)
-  assert.deepEqual(ppl, ['train/ppl', 'checkpoint_bpb/train_ppl', 'checkpoint_bpb/heldout_ppl'],
-    'the ppl chart gets its own pair; the metric is still the suffix')
-  assert.ok(!bpb.some((m) => m.tag.includes('_ppl')),
-    'a ppl panel line can never join the bpb chart, which is the family safety rule')
-
+  // AND THE CHIP LIST IS UNTOUCHED: the panel was never a chip and still is not one.
   const offered = t.availableSeries(payload)
-  assert.deepEqual(offered.map((item) => item.tag), chips.map((item) => item.tag),
-    'the header is still the eight metrics - the panel is lines, not chips')
-  assert.ok(!offered.some((item) => item.tag.startsWith(t.CHECKPOINT_TAG_PREFIX)),
-    'nothing under the panel namespace may become a chip')
-})
+  assert.ok(!offered.some((item) => item.tag.startsWith('checkpoint_bpb/')),
+    'no panel tag may become a chip')
 
-test('a snapshot with no checkpoint panel draws no checkpoint line and names none in the legend', () => {
-  // THE ABSENCE HAS TO BE AS CLEAN AS THE PRESENCE. A chip that is offered when its family exists must not
-  // gain a legend entry for a line the frame does not draw - the tab has been corrected twice for a legend
-  // and a line describing different things.
-  const index = t.seriesIndex({
-    series: [
-      { tag: 'train/bpb', points: [[1, 2.9], [2, 2.7]] },
-      { tag: 'train/heldout_bpb', points: [[1, 2.6], [2, 2.5]] },
-    ],
-  })
-  const members = t.familyMembers('train/bpb', index)
-  assert.ok(!members.some((m) => String(m.role).startsWith('checkpoint')),
-    `a snapshot that serves no panel must add no line: ${members.map((m) => m.tag)}`)
-  const entries = t.legendEntries(
-    { tag: 'train/bpb', label: 'bpb', unit: 'bpb', series: { tag: 'train/bpb', points: [[1, 2.9]] } },
-    members.filter((m) => m.tag !== 'train/bpb'), index)
-  assert.deepEqual(entries.map((entry) => entry.label), ['train', 'heldout'],
-    'and the legend must not name a line the frame does not draw')
-})
-
-test('the checkpoint lines are SOLID in their metric ink at a lighter weight, and the legend names the instrument', () => {
-  // **THE USER'S RULE IS THE ONE THE DASH CARRIES: SOLID MEANS THE LIVE ARC.** The panel measures THIS arc's
-  // own merged checkpoints, so a dash here would call it history in the chart's own vocabulary. What
-  // separates these lines from the per-leg reading they pair with is the METRIC'S INK at a lighter weight,
-  // and the legend names the instrument explicitly - the ink alone would make the panel look like a dimmer
-  // copy of the line it sits beside.
-  const points = [[1, 1.90], [2, 1.85]]
-  const payload = {
-    series: [
-      { tag: 'train/bpb', points },
-      { tag: 'train/heldout_bpb', points: [[1, 2.60], [2, 2.50]] },
-      { tag: 'checkpoint_bpb/train_bpb', points: [[1, 2.93], [5, 2.82]] },
-      { tag: 'checkpoint_bpb/heldout_bpb', points: [[1, 3.03], [5, 3.06]] },
-    ],
+  // AND NOTHING IN THE LEGEND NAMES ONE.
+  const spec = {
+    tag: 'train/bpb', label: 'bpb', digits: 3, unit: 'bpb',
+    series: { tag: 'train/bpb', points: [[1, 2.9], [2, 2.7]] },
   }
-  const spec = { tag: 'train/bpb', label: 'bpb', digits: 3, unit: 'bpb',
-    series: { tag: 'train/bpb', points } }
-  const tree = t.SeriesChart({ spec, payload })
-  const index = t.seriesIndex(payload)
-  const entries = t.legendEntries(spec,
-    t.familyMembers('train/bpb', index).filter((m) => m.tag !== 'train/bpb'), index)
-  const byKey = new Map(entries.map((entry) => [entry.key, entry]))
+  const entries = t.legendEntries(spec, bpbFamily.filter((m) => m.tag !== 'train/bpb'), index)
+  assert.ok(!entries.some((entry) => String(entry.key).startsWith('checkpoint_bpb/')),
+    `the legend must not name a panel line: ${entries.map((entry) => entry.key)}`)
+  assert.deepEqual(entries.map((entry) => entry.label), ['train', 'heldout', 'sealed'],
+    'only the registers the charts actually draw are named')
 
-  const trainDress = t.lineDress(t.CHECKPOINT_ROLE)
-  const heldDress = t.lineDress(t.CHECKPOINT_HELDOUT_ROLE)
-  const heldoutInk = t.lineDress('heldout').ink
-  assert.equal(trainDress.dash, null, 'a live-arc reading is SOLID')
-  assert.equal(heldDress.dash, null, 'and so is its held-out register')
-  assert.equal(trainDress.ink, t.PRIMARY_INK, 'the train-side panel line carries the metric blue')
-  assert.equal(heldDress.ink, heldoutInk, 'the held-out register carries the held-out ink')
-  assert.ok(trainDress.opacity < t.lineDress('train').opacity,
-    'lighter than the per-leg reading it pairs with, or it would pass for it')
-  assert.ok(heldDress.opacity < t.lineDress('heldout').opacity,
-    'and lighter than the held-out line beside it')
-  assert.notEqual(trainDress.opacity, heldDress.opacity, 'the two registers keep distinct weights')
-
-  assert.deepEqual(entries.map((entry) => entry.label),
-    ['train', 'heldout', 'checkpoint', 'checkpoint held-out'],
-    'the legend names the instrument and the surface it scored')
-  assert.equal(byKey.get('checkpoint_bpb/train_bpb').points, 2,
-    'and says how many readings the panel has, so a sparse line cannot read as a stopped one')
-
-  for (const [member, ink, opacity] of [
-    ['checkpoint_bpb/train_bpb', t.PRIMARY_INK, trainDress.opacity],
-    ['checkpoint_bpb/heldout_bpb', heldoutInk, heldDress.opacity],
-  ]) {
-    const path = elementsWithClass(tree, 'dshtd-family-line')
-      .concat(elementsWithClass(tree, 'dshtd-family-line-sparse'))
-      .find((node) => node.props.key === `family-${member}`)
-    assert.ok(path, `${member} must be drawn on the chart, not only named in the legend`)
-    assert.equal(path.props.style.stroke, ink, `${member}: the line wears its legend's ink`)
-    assert.equal(path.props.style.opacity, opacity, `${member}: and its legend's weight`)
-    assert.ok(!path.props.style.strokeDasharray, `${member}: the live arc is solid`)
-    assert.equal(byKey.get(member).dash, null, `${member}: and its swatch says solid too`)
-  }
-})
-
-test('a snapshot that carries only the checkpoint panel still offers the bpb chip and draws its line', () => {
-  // THE FAMILY-ONLY CASE, one instrument over: a run whose per-leg bpb is absent but whose checkpoint panel
-  // exists must not hide the panel behind a chip that is never offered. The bpb chip is offered with no
-  // primary line and the panel's line is what the frame draws - the branch the bpb-less `books` phase needed
-  // for its sealed read, asserted here for the panel before a run needs it.
-  const payload = {
+  // A PANEL-ONLY SNAPSHOT DOES NOT RESURRECT THE LINE: with nothing chartable, no empty bpb chip.
+  const panelOnly = {
     series: [{ tag: 'checkpoint_bpb/heldout_bpb', points: [[3, 2.44], [9, 2.31]] }],
   }
-  const spec = t.availableSeries(payload).find((item) => item.tag === 'train/bpb')
-  assert.ok(spec, 'the bpb chip must be offered for a panel-only snapshot')
-  assert.equal(spec.primaryMissing, true, 'with no per-leg line to name')
-  const tree = t.SeriesChart({ spec, payload })
-  const path = elementsWithClass(tree, 'dshtd-family-line')
-    .concat(elementsWithClass(tree, 'dshtd-family-line-sparse'))
-    .find((node) => node.props.key === 'family-checkpoint_bpb/heldout_bpb')
-  assert.ok(path, 'and the chart must draw the panel line rather than an empty frame')
+  assert.ok(!t.availableSeries(panelOnly).some((item) => item.tag === 'train/bpb'),
+    'a snapshot carrying only the panel charts nothing, so no empty bpb chip is offered')
+
+  // **THE CARD STILL READS THE PANEL: removing a LINE is not removing the measurement.** This is the
+  // fixed evaluation set the user asked the ppl card to show (9 December, earlier the same day).
+  const ppl = t.pplReading(payload)
+  assert.equal(ppl.tag, 'checkpoint_bpb/heldout_ppl',
+    'the ppl card still resolves the panel\'s held-out ppl')
+  assert.deepEqual(ppl.point, [5, 35])
+  assert.equal(t.seriesLabel('checkpoint_bpb/heldout_ppl'), 'matched ppl')
 })
 
 test('the headline tile is the SEALED bpb when the snapshot carries one, and it resolves every spelling', () => {
@@ -1956,8 +1869,7 @@ test('every role has its own DASH and weight, so the chart never relies on colou
   // dichromacy. A third dress invented to satisfy this test would have implied a difference in kind that the
   // two lines do not have.
   const seen = new Map()
-  for (const role of ['train', 'heldout', 'sealed', 'corpus', 'history',
-    'checkpoint', 'checkpoint-heldout']) {
+  for (const role of ['train', 'heldout', 'sealed', 'corpus', 'history']) {
     const dress = t.lineDress(role)
     const key = `${dress.dash === null ? 'solid' : dress.dash}@${dress.opacity}`
     if (role === 'sealed') {
@@ -1978,15 +1890,6 @@ test('every role has its own DASH and weight, so the chart never relies on colou
   assert.equal(t.lineDress('corpus').opacity, 0.80, 'and carries its own weight')
   assert.equal(t.lineDress('history').dash, '4 4', 'another arc is dashed and faint')
   assert.equal(t.lineDress('history').opacity, 0.35)
-  // **AND THE MATCHED-BYTE CHECKPOINT PANEL TAKES THE REMAINING WEIGHTS, NOT THE REMAINING HUES.** It is a
-  // live-arc reading (so solid, like everything the current arc produced) in its metric's own ink, and it is
-  // separated from the per-leg line it pairs with by weight: 0.70 against the training reading's 1.0, and
-  // 0.45 against the held-out line's 0.55. The loop above is what makes that a rule rather than a preference
-  // - a future dress that collides with one of these fails here.
-  assert.equal(t.lineDress(t.CHECKPOINT_ROLE).dash, null, 'the panel is a live-arc reading: solid')
-  assert.equal(t.lineDress(t.CHECKPOINT_ROLE).opacity, 0.70)
-  assert.equal(t.lineDress(t.CHECKPOINT_HELDOUT_ROLE).dash, null)
-  assert.equal(t.lineDress(t.CHECKPOINT_HELDOUT_ROLE).opacity, 0.45)
 })
 
 test('a theme mode is resolved to auto, dark or light, and auto is the ABSENCE of the attribute', () => {
@@ -4572,13 +4475,13 @@ test('a window holding only hidden lines says they are hidden, not that there ar
 
 test('the hidden lines belong to the reader and outlive the component', () => {
   assert.deepEqual(t.rememberedHiddenSeries('session-a'), [])
-  t.rememberHiddenSeries('session-a', ['sealed/bpb', 'checkpoint_bpb/train_bpb'])
-  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'checkpoint_bpb/train_bpb'])
+  t.rememberHiddenSeries('session-a', ['sealed/bpb', 'train/heldout_ppl'])
+  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'train/heldout_ppl'])
   assert.deepEqual(t.rememberedHiddenSeries('session-b'), [],
     'two sessions must not fight over one list')
   const list = t.rememberedHiddenSeries('session-a')
   list.push('train/ppl')
-  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'checkpoint_bpb/train_bpb'],
+  assert.deepEqual(t.rememberedHiddenSeries('session-a'), ['sealed/bpb', 'train/heldout_ppl'],
     'a copy, so a later edit of the reader\'s list cannot reach back into the store')
 })
 
