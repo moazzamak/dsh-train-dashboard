@@ -800,37 +800,58 @@ test('the sealed read leads, and the training reading is only the last resort', 
   assert.equal(t.seriesLabel('train/bpb'), 'bpb')
 })
 
-test('the ppl card prefers the sealed ppl, then the validation reading, then the training reading', () => {
-  // THE USER, 8 December 2026: *"also show the sealed or val ppl as a card whichever is available"*. The
-  // sealed read reports no perplexity today - its report carries `bpb_overall`, and a ppl cannot be recovered
-  // from bits per BYTE without the byte-per-token count - so the card's real source is the leg-end VALIDATION
-  // ppl. The sealed ppl still leads the list so a producer that ever serves one is shown without a client
-  // change, and the training reading is the honest last resort.
-  assert.deepEqual(t.PPL_TAGS, ['sealed/ppl', 'train/heldout_ppl'],
-    'the card\'s source list is the sealed read first, the plain validation tag second')
+test('the ppl card shows the MATCHED-BYTE panel first, because it is the fixed evaluation set', () => {
+  // THE USER, 9 December 2026: *"I see two different val ppl lines. one is 88 and the other one seems to be
+  // around 20-ish. which one is the main one that can be compared to other SOTA models directly? use that in
+  // the cards."* The 88 is the phase's IN-LOOP validation prefix (`train/heldout_ppl`): re-read every leg on
+  // whatever surface the phase holds out, so its level moves with the surface. The ~20 is the matched-byte
+  // checkpoint panel's held-out ppl (`checkpoint_bpb/heldout_ppl`): registered, topic-stratified,
+  // exact-byte-matched document windows read through the trainer's own `val_ppl` with the saved state and
+  // memory reset per document. The set is FIXED there, which is the property a comparison needs - so the
+  // panel leads the card, and the in-loop reading is the fallback.
+  assert.deepEqual(t.PPL_TAGS,
+    ['sealed/ppl', 'checkpoint_bpb/heldout_ppl', 'train/heldout_ppl'],
+    'sealed ppl first, then the matched-byte panel (the fixed evaluation set), then the in-loop monitor')
 
   const sealedOnly = { series: [{ tag: 'sealed/ppl', points: [[12, 21.4]] }] }
   assert.equal(t.pplReading(sealedOnly).tag, 'sealed/ppl')
   assert.deepEqual(t.pplReading(sealedOnly).point, [12, 21.4])
   assert.equal(t.seriesLabel('sealed/ppl'), 'sealed ppl')
 
-  const both = {
+  // **THE LIVE SHAPE OF THE QUESTION**: both val ppl lines served at the same leg, and the panel wins.
+  const twoValLines = {
     series: [
-      { tag: 'sealed/ppl', points: [[12, 21.4]] },
-      { tag: 'train/heldout_ppl', points: [[18, 97.8]] },
+      { tag: 'train/heldout_ppl', points: [[180, 88.3]] },
+      { tag: 'checkpoint_bpb/heldout_ppl', points: [[180, 22.73]] },
+      { tag: 'train/ppl', points: [[180, 24.94]] },
     ],
   }
-  assert.equal(t.pplReading(both).tag, 'sealed/ppl',
-    'the sealed ppl outranks the validation reading when both exist')
+  const main = t.pplReading(twoValLines)
+  assert.equal(main.tag, 'checkpoint_bpb/heldout_ppl',
+    'the card must show the matched panel reading (~22), not the in-loop validation line (~88)')
+  assert.deepEqual(main.point, [180, 22.73])
+  assert.equal(t.seriesLabel('checkpoint_bpb/heldout_ppl'), 'matched ppl')
 
+  const sealedBeatsPanel = {
+    series: [
+      { tag: 'sealed/ppl', points: [[12, 21.4]] },
+      { tag: 'checkpoint_bpb/heldout_ppl', points: [[180, 22.73]] },
+      { tag: 'train/heldout_ppl', points: [[180, 88.3]] },
+    ],
+  }
+  assert.equal(t.pplReading(sealedBeatsPanel).tag, 'sealed/ppl',
+    'a sealed ppl, when a producer serves one, is the sealed instrument and still leads')
+
+  // WITH NO PANEL (a run with no checkpoint measurements) the in-loop validation reading is the fallback -
+  // labelled `val ppl`, which is exactly the line this change demoted, so the card says what it is showing.
   const validation = {
     series: [
-      { tag: 'train/heldout_ppl', points: [[18, 97.8]] },
-      { tag: 'train/ppl', points: [[18, 51.1]] },
+      { tag: 'train/heldout_ppl', points: [[180, 88.3]] },
+      { tag: 'train/ppl', points: [[180, 24.94]] },
     ],
   }
   assert.equal(t.pplReading(validation).tag, 'train/heldout_ppl',
-    'with no sealed ppl the validation reading is the card')
+    'with no matched panel the in-loop validation reading fills the card')
   assert.equal(t.seriesLabel('train/heldout_ppl'), 'val ppl')
 
   // **THE PER-CORPUS COPY IS THE SAME VALIDATION READING, AND IT IS FOUND BY SHAPE** so a new phase trains

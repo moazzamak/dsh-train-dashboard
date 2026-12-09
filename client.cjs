@@ -934,24 +934,41 @@ button.${CLASS.legendItem}:focus-visible {
     ]
 
     /**
-     * **THE PPL CARD'S SOURCES, BEST FIRST** (the user, 8 December 2026: *"also show the sealed or val ppl as
-     * a card whichever is available"*).
+     * **THE PPL CARD'S SOURCES, BEST FIRST - AND THE MATCHED-BYTE PANEL LEADS.**
      *
-     * THE SEALED READ REPORTS NO PERPLEXITY TODAY. Its report carries `bpb_overall` and the bands' and
-     * themes' bpb, and a perplexity cannot be recovered from bits per BYTE without the byte-per-token
-     * count - so `sealed/ppl` leads the list as a name WAITING FOR A WRITER, and today's card shows the
-     * leg-end VALIDATION perplexity, which is the "val ppl" the user named. When a producer does serve a
-     * sealed ppl it is shown without a client change.
+     * The user's question, 9 December 2026: *"I see two different val ppl lines. one is 88 and the other one
+     * seems to be around 20-ish. which one is the main one that can be compared to other SOTA models
+     * directly? use that in the cards."* The two lines are different instruments:
      *
-     * The phase's own copy (`phase/<corpus>/heldout_ppl`) is not listed here because its tag carries the
-     * corpus: the resolver finds it by SHAPE, so naming the corpora would be a list that goes stale the day
-     * a new phase trains. The per-leg training ppl is the last resort, and the card's label says which of
-     * the three it read - a held-out number and the batch a leg trained on are not interchangeable, which
-     * is the same honesty the bpb card applies.
+     *   `train/heldout_ppl`          the phase's IN-LOOP validation prefix: the trainer's own `val_ppl` on
+     *                                whatever its live validation surface holds out, re-read every leg. Its
+     *                                surface moves with the phase, so it is a monitor, not a measuring stick.
+     *   `checkpoint_bpb/heldout_ppl` the MATCHED-BYTE CHECKPOINT PANEL: 1,024 scored targets from registered,
+     *                                topic-stratified, exact-byte-matched document windows, read through the
+     *                                trainer's own `val_ppl` with the saved checkpoint and causal memory reset
+     *                                per document. The evaluation set is FIXED, which is what makes its numbers
+     *                                comparable across checkpoints and arcs - and to a baseline scored on the
+     *                                same windows. It leads the card.
+     *
+     * **PERPLEXITY IS STILL NOT THE CROSS-MODEL CURRENCY, AND THE CARD'S TITLE SAYS SO.** Both ppls are
+     * `exp(nats per predicted concept unit)`, and how many bytes a unit stands for is the MODEL'S OWN
+     * tokenization - so neither is directly comparable to a published token perplexity. `GOLDEN_SPEC.md`
+     * §6.0 states the same fact about the headline number: the metric normalises by the BYTES the units stand
+     * for, and "that is why it is comparable across tokenizations". The byte-normalised figure is bpb: the
+     * sealed bpb card is this project's instrument, and the panel's `checkpoint_bpb/heldout_bpb` is its
+     * matched-byte companion. A reader must not mistake a per-unit ppl for a leaderboard entry, so the tile's
+     * title carries the caveat rather than leaving it to a doc.
+     *
+     * The sealed ppl leads when a producer serves one - the sealed read reports no perplexity today (its
+     * report carries `bpb_overall`, and a ppl cannot be recovered from bits per BYTE without the
+     * byte-per-token count). The phase's own copy (`phase/<corpus>/heldout_ppl`) is found by SHAPE because
+     * its tag carries the corpus, and the per-leg training ppl is the honest last resort. The label names
+     * which of the four it read.
      */
     const PPL_TAGS = [
-      'sealed/ppl',              // the sealed read, when a producer serves one
-      'train/heldout_ppl',       // the leg-end validation perplexity: today's source
+      'sealed/ppl',                  // the sealed read's ppl, when a producer serves one
+      'checkpoint_bpb/heldout_ppl',  // the matched-byte panel: the FIXED evaluation set
+      'train/heldout_ppl',           // the in-loop validation prefix: the monitor
     ]
     //: The shape of a per-corpus held-out perplexity: `phase/<corpus>/heldout_ppl`. Read by the ppl card's
     //: resolver and drawn as a family line on the ppl chip; never a chip of its own.
@@ -1836,9 +1853,10 @@ button.${CLASS.legendItem}:focus-visible {
     }
 
     /**
-     * The perplexity card's reading: the sealed ppl when a producer serves one, else the held-out VALIDATION
-     * ppl, else the per-leg training ppl - see `PPL_TAGS` for the order and the reason (the user's
-     * instruction of 8 December 2026: *"also show the sealed or val ppl as a card whichever is available"*).
+     * The perplexity card's reading: the sealed ppl when a producer serves one, else the MATCHED-BYTE
+     * checkpoint panel's held-out ppl (the fixed evaluation set), else the in-loop validation ppl, else the
+     * per-leg training ppl - see `PPL_TAGS` for the order and the reason (the user's question of 9 December
+     * 2026 about which of the two val ppl lines is the main, comparable one).
      *
      * **THE PHASE'S OWN COPY IS FOUND BY SHAPE.** A per-corpus held-out ppl is `phase/<corpus>/heldout_ppl`,
      * so listing corpus names here would be a list that goes stale on the next phase; the resolver scans for
@@ -1908,11 +1926,12 @@ button.${CLASS.legendItem}:focus-visible {
       // the headline reading, so both get a human label rather than falling through to the raw tag.
       if (tag === 'sealed/bpb') return 'sealed bpb'
       if (tag === 'train/heldout_bpb') return 'held-out bpb'
-      // **THE PPL CARD'S SOURCES** (8 December 2026): a sealed ppl is named for the sealed instrument and the
-      // leg-end reading is the VALIDATION ppl - "sealed or val ppl, whichever is available", in the card's own
-      // words. A per-corpus held-out ppl is that same reading under a tag that carries its corpus, so it wears
-      // the same label: the corpus is on the chart's line, not on this card.
+      // **THE PPL CARD'S SOURCES** (9 December 2026): the matched-byte checkpoint panel is the FIXED
+      // evaluation set and the main ppl, so it is named for what it is; the leg-end reading is the in-loop
+      // validation monitor ("val ppl"); a per-corpus held-out ppl is that same reading under a tag that
+      // carries its corpora, so it wears the same label - the corpus is on the chart's line, not this card.
       if (tag === 'sealed/ppl') return 'sealed ppl'
+      if (tag === 'checkpoint_bpb/heldout_ppl') return 'matched ppl'
       if (tag === 'train/heldout_ppl') return 'val ppl'
       if (typeof tag === 'string' && tag.startsWith('phase/') && tag.endsWith(PPL_PHASE_SUFFIX)) return 'val ppl'
       const spec = INTERESTING.find((item) => item.tag === tag)
@@ -5649,25 +5668,38 @@ button.${CLASS.legendItem}:focus-visible {
                   + '(this snapshot carries no sealed or held-out bpb)'
                 : `${headlineTag}, the held-out reading`)),
         }),
-        // **THE PPL CARD, THE SEALED BPB CARD'S COMPANION** (the user, 8 December 2026: *"also show the sealed
-        // or val ppl as a card whichever is available"*). The label says which instrument the number came
-        // from - `sealed ppl`, `val ppl` or the training `ppl` - because a held-out perplexity and the batch a
-        // leg trained on are not interchangeable, and the title names the source and the leg.
+        // **THE PPL CARD, THE SEALED BPB CARD'S COMPANION - AND ITS MAIN READING IS THE MATCHED-BYTE PANEL**
+        // (the user, 9 December 2026: *"I see two different val ppl lines ... which one is the main one that can
+        // be compared to other SOTA models directly? use that in the cards."*). The card shows the fixed
+        // evaluation set's held-out ppl, labels which instrument was read (`matched ppl`, `sealed ppl`,
+        // `val ppl`, `ppl`), and carries the comparability caveat in the title: perplexity is per predicted
+        // concept unit, so the cross-model currency is bpb (the sealed bpb card).
         React.createElement(Kpi, {
-          label: pplTag === null ? 'val ppl' : seriesLabel(pplTag),
+          label: pplTag === null ? 'ppl' : seriesLabel(pplTag),
           value: pplLatest === null ? '—' : formatValue(pplLatest[1], 1),
           title: pplTag === null
-            ? 'no sealed, held-out or training perplexity in this snapshot'
+            ? 'no sealed, matched-panel, held-out or training perplexity in this snapshot'
             : (pplTag === 'sealed/ppl'
               // There is no sealed ppl in today's snapshot format, so this branch is the one that a producer
               // serving one would light up: the card prefers the sealed read the moment it exists.
               ? 'sealed/ppl, the sealed read of the saved checkpoint over the held-out partition'
                 + `, last read at leg ${Math.round(pplLatest[0])}`
-              : (pplTag === 'train/ppl'
-                ? 'train/ppl, the per-leg TRAINING perplexity '
-                  + '(this snapshot carries no sealed or held-out ppl)'
-                : `${pplTag}, the held-out validation perplexity`
-                  + `, last read at leg ${Math.round(pplLatest[0])}`)),
+              : (pplTag === 'checkpoint_bpb/heldout_ppl'
+                // THE MAIN ONE, and why: the panel's scored targets are registered and byte-matched, so the
+                // set is FIXED - the property a comparison needs. The unit caveat is stated in the same breath
+                // rather than left in a doc: a per-unit ppl is not a published-token-ppl number.
+                ? 'checkpoint_bpb/heldout_ppl, the matched-byte checkpoint panel\'s held-out perplexity: '
+                  + 'the FIXED evaluation set (registered, byte-matched document windows, memory reset per '
+                  + 'document), so it is comparable across checkpoints and arcs - and to a baseline scored '
+                  + 'on the same windows. Perplexity is per predicted concept unit, so a cross-model '
+                  + 'comparison belongs to bpb (the sealed bpb card), which normalises by bytes. '
+                  + `Last read at leg ${Math.round(pplLatest[0])}.`
+                : (pplTag === 'train/ppl'
+                  ? 'train/ppl, the per-leg TRAINING perplexity '
+                    + '(this snapshot carries no sealed, panel or held-out ppl)'
+                  : `${pplTag}, the in-loop validation perplexity: the phase's own validation prefix, `
+                    + 'a monitor rather than the fixed evaluation set '
+                    + `, last read at leg ${Math.round(pplLatest[0])}`))),
         }),
         React.createElement(Kpi, {
           label: 'leg wall',
